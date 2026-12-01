@@ -1,3 +1,5 @@
 // The bundle ID registered for Deets in the Apple Developer portal (see docs/APPLE_SETUP.md).
-// If you register a different one, change it here and push.
-DEETS_BUNDLE_ID = com.ryanbinkley.deets
+// It must match the portal exactly, capitals included: the iPad capitalised the first letter
+// when it was registered, so it is "Com", not "com". The iCloud container follows it
+// (iCloud.Com.ryanbinkley.deets).
+DEETS_BUNDLE_ID = Com.ryanbinkley.deets

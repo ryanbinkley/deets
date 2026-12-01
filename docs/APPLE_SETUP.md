@@ -26,7 +26,9 @@ You'll collect four values along the way, all of which go into GitHub in step 7:
 
 ## 3. Register the app's bundle ID
 
-Deets uses the bundle ID **`com.ryanbinkley.deets`**. If you want a different one, tell Claude (it lives in `Config/Deets.xcconfig`).
+Deets uses the bundle ID **`Com.ryanbinkley.deets`** (registered with a capital C, because the iPad capitalises the first letter of a field; it must match `Config/Deets.xcconfig` exactly). If you register a different one, tell Claude.
+
+> Tip: on an iPad, check the first letter of every identifier you type. Safari capitalises it automatically.
 
 1. [developer.apple.com/account/resources/identifiers](https://developer.apple.com/account/resources/identifiers/list) → **+**.
 2. Choose **App IDs** → **App** → Continue.
