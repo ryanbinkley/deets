@@ -47,7 +47,7 @@ struct TrendsView: View {
                 HStack(spacing: 14) {
                     KeyItem(text: "over plan") { Rectangle().fill(Theme.accent).frame(width: 8, height: 8) }
                     KeyItem(text: "average") { Rectangle().fill(Theme.ink).frame(width: 14, height: 1.25) }
-                    KeyItem(text: "Plan") { DashLine().stroke(Theme.muted, style: StrokeStyle(lineWidth: 1, dash: [2, 3])).frame(width: 14, height: 1) }
+                    KeyItem(text: "Plan") { DashLine().stroke(Theme.ink, style: Theme.planStroke).frame(width: 14, height: 1.25) }
                     if showWHO {
                         KeyItem(text: "WHO") { Rectangle().fill(Theme.dot).frame(width: 14, height: 1) }
                     }
@@ -157,7 +157,7 @@ private struct YearChart: View {
                 Canvas { ctx, _ in
                     ctx.stroke(Path(Segment(DeetsCore.Point(0, layout.baseline + 0.5), DeetsCore.Point(layout.plotWidth, layout.baseline + 0.5))),
                                with: .color(Theme.line), lineWidth: 1)
-                    ctx.stroke(Path(layout.planLine), with: .color(Theme.muted), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    ctx.stroke(Path(layout.planLine), with: .color(Theme.ink), style: Theme.planStroke)
                     ctx.stroke(Path(polyline: layout.actual), with: .color(Theme.accent),
                                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     if let p = layout.projection {
@@ -172,7 +172,7 @@ private struct YearChart: View {
                         ctx.fill(dot(now, 3.5), with: .color(Theme.accent))
                     }
                     ctx.fill(dot(layout.planLine.b, 3.5), with: .color(Theme.paper))
-                    ctx.stroke(dot(layout.planLine.b, 3.5), with: .color(Theme.muted), lineWidth: 1.25)
+                    ctx.stroke(dot(layout.planLine.b, 3.5), with: .color(Theme.ink), lineWidth: 1.25)
                     if let p = layout.projection {
                         ctx.fill(dot(p.b, 3.5), with: .color(Theme.paper))
                         ctx.stroke(dot(p.b, 3.5), with: .color(Theme.accent), lineWidth: 1.5)
@@ -197,7 +197,7 @@ private struct ChartLabelView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label.text)
                 .font(.system(size: 11, weight: label.role == .projection ? .medium : .light))
-                .foregroundStyle(label.role == .plan ? Theme.muted : Theme.ink)
+                .foregroundStyle(Theme.ink)
                 .frame(height: ChartText.lineHeight)
             if label.role == .plan {
                 Text("plan").font(.system(size: 9, weight: .light)).foregroundStyle(Theme.muted).frame(height: 10)
@@ -227,7 +227,7 @@ private struct WeeklyChart: View {
                     if showWHO {
                         ctx.stroke(hLine(layout.whoY), with: .color(Theme.dot), lineWidth: 1)
                     }
-                    ctx.stroke(hLine(layout.planY), with: .color(Theme.muted), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    ctx.stroke(hLine(layout.planY), with: .color(Theme.ink), style: Theme.planStroke)
                     for bar in layout.bars {
                         let r = CGRect(x: bar.frame.x, y: bar.frame.y, width: bar.frame.width, height: bar.frame.height)
                         ctx.fill(Path(r), with: .color(bar.isOver ? Theme.accent : Theme.dot))

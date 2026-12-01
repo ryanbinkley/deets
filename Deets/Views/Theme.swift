@@ -10,6 +10,8 @@ enum Theme {
     static let line = Color(light: 0xEAEAEA, dark: 0x262626)
     static let dot = Color(light: 0xC9C9C9, dark: 0x4A4A4A)
     static let paper = Color(light: 0xFFFFFF, dark: 0x000000)
+    /// The plan line, the same in every chart: ink, dashed.
+    static let planStroke = StrokeStyle(lineWidth: 1.25, dash: [3, 3])
 }
 
 extension Color {
