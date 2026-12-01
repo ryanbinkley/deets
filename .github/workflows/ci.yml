@@ -5,6 +5,7 @@ name: CI
 # Pushes to main, or a manual run with "Upload to TestFlight" ticked, also ship a TestFlight build.
 on:
   push:
+    branches-ignore: [ci-screenshots]
   workflow_dispatch:
     inputs:
       testflight:
@@ -30,6 +31,8 @@ jobs:
     needs: core
     runs-on: macos-15
     timeout-minutes: 45
+    permissions:
+      contents: write   # to publish screenshots to the ci-screenshots branch
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
@@ -63,6 +66,26 @@ jobs:
           name: screenshots
           path: screenshots
           if-no-files-found: ignore
+      - name: Publish screenshots to the ci-screenshots branch
+        if: always() && hashFiles('screenshots/*.png') != ''
+        run: |
+          set -e
+          SRC="${GITHUB_REF_NAME//\//-}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin ci-screenshots >/dev/null; then
+            git fetch --depth 1 origin ci-screenshots
+            git worktree add --detach "$RUNNER_TEMP/shots" FETCH_HEAD
+          else
+            git worktree add --detach "$RUNNER_TEMP/shots"
+            (cd "$RUNNER_TEMP/shots" && git checkout -q --orphan ci-screenshots && git rm -rfq .)
+          fi
+          cd "$RUNNER_TEMP/shots"
+          rm -rf "$SRC" && mkdir -p "$SRC"
+          cp "$GITHUB_WORKSPACE"/screenshots/*.png "$SRC"/
+          git add -A
+          git commit -qm "Screenshots: $GITHUB_REF_NAME @ ${GITHUB_SHA::7}" || exit 0
+          git push -q origin HEAD:ci-screenshots
       - name: Upload build log
         if: failure()
         uses: actions/upload-artifact@v4
