@@ -189,6 +189,30 @@ jobs:
                     "Create it under Apps > + > New App, choosing that bundle ID.")
               sys.exit(1)
           PY
+      - name: Set up App Store signing
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          # Certificate and App Store profile from the App Store Connect API (no test device needed).
+          BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig) "$RUNNER_TEMP/venv/bin/python" scripts/apple_signing.py
+          # A temporary keychain holding the signing key, plus Apple's intermediate certificates.
+          KEYCHAIN="$RUNNER_TEMP/deets-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12_PATH" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -T /usr/bin/codesign -T /usr/bin/security
+          for g in G3 G4 G5 G6; do
+            if curl -fsSL -o "$RUNNER_TEMP/wwdr-$g.cer" "https://www.apple.com/certificateauthority/AppleWWDRCA$g.cer"; then
+              security import "$RUNNER_TEMP/wwdr-$g.cer" -k "$KEYCHAIN" >/dev/null 2>&1 || true
+            fi
+          done
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$P12_PATH"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$KEYCHAIN" | sed -E 's/\(([A-Z0-9]{10})\)/(team)/'
       - name: Archive and upload
         if: steps.secrets.outputs.ready == 'true'
         run: |
@@ -197,10 +221,17 @@ jobs:
           xcodegen generate
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$CLEAN_KEY_ID" -authenticationKeyIssuerID "$CLEAN_ISSUER_ID")
           BUILD_NUMBER=$(( 100 + ${{ github.run_number }} ))
+          BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig)
           xcodebuild archive \
             -project Deets.xcodeproj -scheme Deets -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Deets.xcarchive \
-            DEVELOPMENT_TEAM="$CLEAN_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${AUTH[@]}"
+            DEVELOPMENT_TEAM="$CLEAN_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            DEETS_PROFILE="$PROFILE_NAME" DEETS_APS_ENVIRONMENT=production \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN"
+          echo "Signed entitlements:"
+          codesign -d --entitlements - build/Deets.xcarchive/Products/Applications/Deets.app 2>/dev/null \
+            | grep -oE "(icloud-[a-z-]+|aps-environment|beta-reports-active|iCloud\.[A-Za-z.]+|production|development|CloudKit)" | sort -u || true
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -208,10 +239,17 @@ jobs:
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
             <key>teamID</key><string>$CLEAN_TEAM_ID</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict>
+              <key>$BUNDLE_ID</key><string>$PROFILE_NAME</string>
+            </dict>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
           xcodebuild -exportArchive -archivePath build/Deets.xcarchive \
             -exportOptionsPlist build/ExportOptions.plist -exportPath build/export "${AUTH[@]}"
           echo "::notice::Build $BUILD_NUMBER uploaded. It appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+      - name: Remove the signing keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true

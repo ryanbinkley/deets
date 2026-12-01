@@ -32,21 +32,21 @@ Deets uses the bundle ID **`Com.ryanbinkley.deets`** (registered with a capital 
 
 1. [developer.apple.com/account/resources/identifiers](https://developer.apple.com/account/resources/identifiers/list) → **+**.
 2. Choose **App IDs** → **App** → Continue.
-3. Description: `Deets`. Bundle ID: **Explicit**, `com.ryanbinkley.deets`.
+3. Description: `Deets`. Bundle ID: **Explicit**, `Com.ryanbinkley.deets`.
 4. Under Capabilities, tick **iCloud** (choose *Include CloudKit support*) and **Push Notifications** (CloudKit uses silent pushes to sync).
 5. Continue → Register.
 
 ## 4. Create the iCloud container
 
 1. Same page, change the filter at the top right from *App IDs* to **iCloud Containers** → **+**.
-2. Description: `Deets`. Identifier: **`iCloud.com.ryanbinkley.deets`** → Continue → Register.
-3. Back to **App IDs** → open **Deets** → next to iCloud press **Configure** (or **Edit**) → tick `iCloud.com.ryanbinkley.deets` → Continue → **Save**.
+2. Description: `Deets`. Identifier: **`iCloud.Com.ryanbinkley.deets`** → Continue → Register.
+3. Back to **App IDs** → open **Deets** → next to iCloud press **Configure** (or **Edit**) → tick `iCloud.Com.ryanbinkley.deets` → Continue → **Save**.
 
 ## 5. Create the app in App Store Connect
 
 1. [appstoreconnect.apple.com](https://appstoreconnect.apple.com) → **Apps** → **+** → **New App**.
 2. Platform **iOS**. Name: `Deets` (if it's taken, use something like `Deets Drink Log`; only you will see it in TestFlight).
-3. Primary language: English (U.S.). Bundle ID: pick **com.ryanbinkley.deets**. SKU: `deets`. User access: Full Access.
+3. Primary language: English (U.S.). Bundle ID: pick **Com.ryanbinkley.deets**. SKU: `deets`. User access: Full Access.
 4. Create. Nothing else on that page needs filling in for TestFlight.
 
 ## 6. Create an App Store Connect API key
@@ -56,7 +56,9 @@ This key is what lets GitHub's Mac sign and upload builds for you.
 1. App Store Connect → **Users and Access** → **Integrations** tab → **App Store Connect API** → **Team Keys**.
    (The first time, you may need to press **Request Access** and accept the terms.)
 2. **+** → Name: `GitHub` → Access: **Admin** → Generate.
-   Admin is needed because GitHub creates the signing certificate for you.
+   Admin is needed because GitHub creates the signing certificate and App Store profile for you.
+   (They appear under Certificates and Profiles as an *Apple Distribution* certificate and
+   *Deets App Store CI*. Leave them; each build reuses them. No test device is needed.)
 3. Copy the **Issuer ID** shown above the list → `ASC_ISSUER_ID`.
 4. Copy the new key's **Key ID** → `ASC_KEY_ID`.
 5. Press **Download** (you can only download it **once**). It saves `AuthKey_XXXXXXXXXX.p8` to Files → Downloads.
@@ -93,7 +95,8 @@ After that, each new build shows up in TestFlight automatically; tap **Update**.
 
 ### If something fails
 
-- **"No profiles for 'com.ryanbinkley.deets' were found"** or **"iCloud container"** errors: re-check steps 3 and 4. The container must be ticked on the App ID.
+- **"iCloud container"** or **"doesn't include the … entitlement"** errors: re-check steps 3 and 4. The container must be ticked on the App ID, and Push Notifications switched on.
+- **"won't issue another distribution certificate"**: Apple allows only a few. Revoke an old *Apple Distribution* certificate you no longer use under Certificates, then run the build again.
 - **"Cloud signing permission error"**: the API key in step 6 needs **Admin** access.
 - **Build number already used**: just push again; each run uses a new build number.
 - Anything else: send Claude the failing run's link or a screenshot of the error.

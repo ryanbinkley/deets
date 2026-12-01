@@ -28,7 +28,7 @@ targets:
       properties:
         com.apple.developer.icloud-container-identifiers: [iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)]
         com.apple.developer.icloud-services: [CloudKit]
-        aps-environment: development
+        aps-environment: $(DEETS_APS_ENVIRONMENT)
     info:
       path: Deets/Info.plist
       properties:
@@ -42,6 +42,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(DEETS_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+        # CI's TestFlight build signs manually with an App Store profile; see .github/workflows/ci.yml.
+        PROVISIONING_PROFILE_SPECIFIER: $(DEETS_PROFILE)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   DeetsUITests:
     type: bundle.ui-testing

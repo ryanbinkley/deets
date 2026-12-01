@@ -3,3 +3,10 @@
 // when it was registered, so it is "Com", not "com". The iCloud container follows it
 // (iCloud.Com.ryanbinkley.deets).
 DEETS_BUNDLE_ID = Com.ryanbinkley.deets
+
+// Push environment for CloudKit's sync notifications. CI's TestFlight build sets it to production.
+DEETS_APS_ENVIRONMENT = development
+
+// The provisioning profile for manual signing. Empty means Xcode picks one (automatic signing);
+// CI's TestFlight build sets it to the App Store profile it creates.
+DEETS_PROFILE =
