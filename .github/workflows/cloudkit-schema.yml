@@ -1,0 +1,73 @@
+name: CloudKit schema
+
+# Loads CloudKit/schema.ckdb into the iCloud container's Development environment, so it can then be
+# deployed to Production in the CloudKit Console (see CloudKit/README.md).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [CloudKit/schema.ckdb, .github/workflows/cloudkit-schema.yml]
+
+jobs:
+  schema:
+    name: Load the iCloud schema into Development
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CLOUDKIT_MANAGEMENT_TOKEN: ${{ secrets.CLOUDKIT_MANAGEMENT_TOKEN }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check the secrets are set
+        id: secrets
+        run: |
+          if [ -z "$CLOUDKIT_MANAGEMENT_TOKEN" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::notice::Skipping: add CLOUDKIT_MANAGEMENT_TOKEN (see docs/APPLE_SETUP.md) to load the iCloud schema."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+      - name: Load the schema
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          TEAM=$(printf '%s' "$APPLE_TEAM_ID" | tr -d '[:space:]')
+          TOKEN=$(printf '%s' "$CLOUDKIT_MANAGEMENT_TOKEN" | tr -d '[:space:]')
+          echo "::add-mask::$TEAM"
+          echo "::add-mask::$TOKEN"
+          export CLOUDKIT_MANAGEMENT_TOKEN="$TOKEN"
+          BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig)
+          CK=(--team-id "$TEAM" --container-id "iCloud.$BUNDLE_ID" --environment development)
+          mkdir -p build
+
+          echo "::group::cktool help"
+          xcrun cktool --version || true
+          xcrun cktool save-token --help || true
+          xcrun cktool import-schema --help || true
+          echo "::endgroup::"
+
+          # Start from what's there now (e.g. the built-in Users type) and add or replace Deets' types.
+          xcrun cktool export-schema "${CK[@]}" > build/current.ckdb
+          echo "::group::Development schema before"; cat build/current.ckdb; echo "::endgroup::"
+          python3 - build/current.ckdb CloudKit/schema.ckdb build/import.ckdb <<'PY'
+          import re, sys
+          current, ours, out = open(sys.argv[1]).read(), open(sys.argv[2]).read(), sys.argv[3]
+          block = re.compile(r"^ *RECORD TYPE +(\S+) *\(.*?^ *\);[ \t]*\n?", re.S | re.M)
+          mine = {m.group(1): m.group(0) for m in block.finditer(ours)}
+          kept = block.sub(lambda m: "" if m.group(1) in mine else m.group(0), current).rstrip()
+          if "DEFINE SCHEMA" not in kept:
+              kept = "DEFINE SCHEMA\n" + kept
+          merged = kept + "\n\n" + "\n".join(b.rstrip() + "\n" for b in mine.values())
+          open(out, "w").write(merged)
+          print("Record types to load:", ", ".join(mine))
+          PY
+
+          xcrun cktool validate-schema "${CK[@]}" --file build/import.ckdb
+          xcrun cktool import-schema "${CK[@]}" --file build/import.ckdb
+          xcrun cktool export-schema "${CK[@]}" > build/after.ckdb
+          echo "::group::Development schema after"; cat build/after.ckdb; echo "::endgroup::"
+          for t in $(sed -n 's/^ *RECORD TYPE \(CD_[A-Za-z]*\).*/\1/p' CloudKit/schema.ckdb); do
+            grep -q "RECORD TYPE $t" build/after.ckdb || { echo "::error::$t is missing after the import."; exit 1; }
+          done
+          echo "::notice::Schema loaded into Development. Next: CloudKit Console > Deets container > Deploy Schema Changes."

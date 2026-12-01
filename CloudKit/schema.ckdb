@@ -1,0 +1,66 @@
+DEFINE SCHEMA
+
+    RECORD TYPE CD_Entry (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "CD_abv"               DOUBLE,
+        "CD_count"             INT64,
+        "CD_dayKey"            STRING,
+        "CD_dayKey_ckAsset"    ASSET,
+        "CD_entityName"        STRING,
+        "CD_importKey"         STRING,
+        "CD_importKey_ckAsset" ASSET,
+        "CD_kindRaw"           STRING,
+        "CD_kindRaw_ckAsset"   ASSET,
+        "CD_loggedAt"          TIMESTAMP,
+        "CD_name"              STRING,
+        "CD_name_ckAsset"      ASSET,
+        "CD_note"              STRING,
+        "CD_note_ckAsset"      ASSET,
+        "CD_uuid"              STRING,
+        "CD_volumeML"          DOUBLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_YearPlan (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "CD_amount"     DOUBLE,
+        "CD_entityName" STRING,
+        "CD_year"       INT64,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_UsualOverride (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "CD_abv"             DOUBLE,
+        "CD_entityName"      STRING,
+        "CD_fromKey"         STRING,
+        "CD_fromKey_ckAsset" ASSET,
+        "CD_kindRaw"         STRING,
+        "CD_kindRaw_ckAsset" ASSET,
+        "CD_name"            STRING,
+        "CD_name_ckAsset"    ASSET,
+        "CD_updatedAt"       TIMESTAMP,
+        "CD_volumeML"        DOUBLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );

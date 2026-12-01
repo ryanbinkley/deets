@@ -2,6 +2,8 @@ import Foundation
 import SwiftData
 import DeetsCore
 
+// Changing a model? Update CloudKit/schema.ckdb to match (see CloudKit/README.md).
+
 /// One logged entry: a drink, how many of it, and the day it counts for.
 ///
 /// Every property has a default so the store can sync through CloudKit.
