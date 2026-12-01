@@ -189,12 +189,15 @@ jobs:
                     "Create it under Apps > + > New App, choosing that bundle ID.")
               sys.exit(1)
           PY
-      - name: Set up App Store signing
+      - name: Get a distribution certificate and App Store profile from Apple
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          # Through the App Store Connect API, so no test device is needed (see scripts/apple_signing.py).
+          BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig) "$RUNNER_TEMP/venv/bin/python" scripts/apple_signing.py
+      - name: Install the signing certificate
         if: steps.secrets.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          # Certificate and App Store profile from the App Store Connect API (no test device needed).
-          BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig) "$RUNNER_TEMP/venv/bin/python" scripts/apple_signing.py
           # A temporary keychain holding the signing key, plus Apple's intermediate certificates.
           KEYCHAIN="$RUNNER_TEMP/deets-signing.keychain-db"
           KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
