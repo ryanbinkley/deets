@@ -11,6 +11,7 @@ struct HistoryView: View {
 
     @State private var year = AppClock.today.year
     @State private var selected: Day?
+    @State private var editing: Entry?
 
     var body: some View {
         let today = AppClock.today
@@ -60,12 +61,13 @@ struct HistoryView: View {
                 .padding(.top, 24)
 
                 DayDetail(day: day, entries: entries.filter { $0.dayKey == day.key }, total: totals[day],
-                          onAdd: { onLog(day) }, onDelete: delete)
+                          onAdd: { onLog(day) }, onEdit: { editing = $0 }, onDelete: delete)
                     .padding(.top, 24)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
         }
+        .sheet(item: $editing) { entry in DrinkEditor(mode: .entry(entry)) }
     }
 
     private func chevron(_ name: String, enabled: Bool) -> some View {
@@ -168,6 +170,7 @@ private struct DayDetail: View {
     let entries: [Entry]
     let total: Double
     let onAdd: () -> Void
+    let onEdit: (Entry) -> Void
     let onDelete: (Entry) -> Void
 
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
@@ -183,22 +186,26 @@ private struct DayDetail: View {
             .foregroundStyle(Theme.ink)
             Hairline().padding(.top, 10)
             ForEach(entries.sorted { $0.loggedAt < $1.loggedAt }) { entry in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.count > 1 ? "\(entry.name) × \(entry.count)" : entry.name)
-                            .font(.system(size: 16, weight: .light))
-                            .foregroundStyle(Theme.ink)
-                        Text("\(Volume.label(ml: entry.volumeML, unit: units)) · \(Format.abv(entry.abv))")
-                            .font(.system(size: 13, weight: .light))
+                Button { onEdit(entry) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.count > 1 ? "\(entry.name) × \(entry.count)" : entry.name)
+                                .font(.system(size: 16, weight: .light))
+                                .foregroundStyle(Theme.ink)
+                            Text("\(Volume.label(ml: entry.volumeML, unit: units)) · \(Format.abv(entry.abv))")
+                                .font(.system(size: 13, weight: .light))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                        Text(Format.amount(entry.standardDrinks))
+                            .font(.system(size: 15, weight: .light))
                             .foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    Text(Format.amount(entry.standardDrinks))
-                        .font(.system(size: 15, weight: .light))
-                        .foregroundStyle(Theme.muted)
                 }
                 .frame(minHeight: 52)
                 .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit \(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks")
                 .contextMenu {
                     Button(role: .destructive) { onDelete(entry) } label: {
                         Label("Delete", systemImage: "trash")

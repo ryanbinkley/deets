@@ -27,6 +27,18 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
         snap("03-logged")
 
+        // Press and hold one of The Usual to change it from now on.
+        usual.press(forDuration: 1.2)
+        let change = app.buttons["Change size or strength"]
+        if change.waitForExistence(timeout: 5) {
+            change.tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("09-edit-usual")
+            app.buttons["Cancel"].tap()
+            sleep(1)
+        }
+
         app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         sleep(1)
@@ -43,6 +55,17 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 5))
         sleep(1)
         snap("06-history")
+
+        // Tap a logged drink to edit it.
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit '")).firstMatch
+        if entry.waitForExistence(timeout: 3) {
+            entry.tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("10-edit-entry")
+            app.buttons["Cancel"].tap()
+            sleep(1)
+        }
 
         // Add to the selected day opens Log a drink.
         let addToDay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add a drink to '")).firstMatch

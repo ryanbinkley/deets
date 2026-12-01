@@ -3,10 +3,11 @@ import SwiftData
 
 @main
 struct DeetsApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     let container: ModelContainer
 
     init() {
-        let schema = Schema([Entry.self, YearPlan.self])
+        let schema = Schema([Entry.self, YearPlan.self, UsualOverride.self])
         // `-demo` (used by the screenshot tests) runs on throwaway sample data.
         // Otherwise data lives on the device and syncs through the user's iCloud.
         let config = AppClock.isDemo

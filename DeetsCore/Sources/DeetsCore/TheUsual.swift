@@ -18,6 +18,9 @@ public struct DrinkRecipe: Hashable, Sendable {
 
     public var standardDrinks: Double { StandardDrink.count(volumeML: volumeML, abv: abv) }
 
+    /// Stable text form of the recipe's identity, for storing edits to The Usual.
+    public var key: String { identity.joined(separator: "|") }
+
     private var identity: [String] {
         [kind.rawValue, name.lowercased(), String(Int(volumeML.rounded())), String(Int((abv * 10).rounded()))]
     }
@@ -50,12 +53,18 @@ public enum TheUsual {
         DrinkRecipe(kind: .beer, name: "Longneck", volumeML: 355, abv: 4.5)
     ]
 
+    /// `replacing` maps a recipe's `key` to the recipe that should stand in for it from now on
+    /// (when you change a Usual's size or strength). Past entries keep what was logged; they
+    /// just count toward the replacement when ranking.
     public static func pick(from log: [LoggedDrink], today: Day, limit: Int = 3,
-                            windowDays: Int = 60, fallback: [DrinkRecipe] = defaults) -> [DrinkRecipe] {
+                            windowDays: Int = 60, fallback: [DrinkRecipe] = defaults,
+                            replacing: [String: DrinkRecipe] = [:]) -> [DrinkRecipe] {
+        func swap(_ r: DrinkRecipe) -> DrinkRecipe { replacing[r.key] ?? r }
+        let mapped = replacing.isEmpty ? log : log.map { LoggedDrink(day: $0.day, recipe: swap($0.recipe), count: $0.count) }
         let start = today.adding(days: -(windowDays - 1))
-        let recent = log.filter { $0.day >= start && $0.day <= today }
+        let recent = mapped.filter { $0.day >= start && $0.day <= today }
         var picks: [DrinkRecipe] = []
-        for recipe in ranked(recent) + ranked(log) + fallback where !picks.contains(recipe) {
+        for recipe in ranked(recent) + ranked(mapped) + fallback.map(swap) where !picks.contains(recipe) {
             picks.append(recipe)
             if picks.count == limit { break }
         }

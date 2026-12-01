@@ -8,13 +8,17 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var plans: [YearPlan]
     @Query(sort: \Entry.loggedAt, order: .reverse) private var entries: [Entry]
+    @Query private var overrides: [UsualOverride]
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("showWHO") private var showWHO = true
+    @AppStorage("reminderOn") private var reminderOn = false
+    @AppStorage("reminderMinutes") private var reminderMinutes = 9 * 60
 
     @State private var planText = ""
     @State private var importing = false
     @State private var exporting = false
     @State private var message: String?
+    @State private var editingUsual: UsualEdit?
     @FocusState private var planFocused: Bool
 
     private var year: Int { AppClock.today.year }
@@ -52,11 +56,17 @@ struct SettingsView: View {
                 }
 
                 group("The Usual") {
-                    ForEach(TheUsual.pick(from: entries.map(\.logged), today: AppClock.today), id: \.self) { recipe in
-                        row(recipe.name) {
-                            Text("\(Volume.label(ml: recipe.volumeML, unit: units)) · \(Format.abv(recipe.abv))")
-                                .foregroundStyle(Theme.muted)
+                    ForEach(UsualStore.current(entries: entries, overrides: overrides), id: \.self) { recipe in
+                        Button { editingUsual = UsualEdit(recipe: recipe) } label: {
+                            row(recipe.name) {
+                                HStack(spacing: 10) {
+                                    Text("\(Volume.label(ml: recipe.volumeML, unit: units)) · \(Format.abv(recipe.abv))")
+                                        .foregroundStyle(Theme.muted)
+                                    chevron
+                                }
+                            }
                         }
+                        .buttonStyle(.plain)
                     }
                 }
 
@@ -67,6 +77,24 @@ struct SettingsView: View {
                     Button { exporting = true } label: { row("Export CSV") { chevron } }
                         .buttonStyle(.plain)
                 }
+
+                group("Reminder") {
+                    row("Morning reminder") {
+                        Toggle("Morning reminder", isOn: Binding(get: { reminderOn }, set: setReminder))
+                            .labelsHidden()
+                            .tint(Theme.ink)
+                    }
+                    if reminderOn {
+                        row("Time") {
+                            DatePicker("Time", selection: reminderTime, displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                        }
+                    }
+                }
+                Text("\u{201C}Anything to log from yesterday?\u{201D} Skipped when the day before already has drinks logged.")
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 8)
 
                 group("General") {
                     row("Units") {
@@ -97,6 +125,7 @@ struct SettingsView: View {
         }
         .fileExporter(isPresented: $exporting, document: CSVDocument(text: Exporter.csv(entries)),
                       contentType: .commaSeparatedText, defaultFilename: "deets-export") { _ in }
+        .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -128,6 +157,38 @@ struct SettingsView: View {
             .contentShape(Rectangle())
             Hairline()
         }
+    }
+
+    private var reminderTime: Binding<Date> {
+        Binding(
+            get: { Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: Date()) ?? Date() },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                reminderMinutes = (c.hour ?? 9) * 60 + (c.minute ?? 0)
+                rescheduleReminder()
+            })
+    }
+
+    private func setReminder(_ on: Bool) {
+        guard on else {
+            reminderOn = false
+            Reminders.cancel()
+            return
+        }
+        Task { @MainActor in
+            if await Reminders.requestPermission() {
+                reminderOn = true
+                rescheduleReminder()
+            } else {
+                reminderOn = false
+                message = "To get reminders, allow notifications for Deets in the Settings app."
+            }
+        }
+    }
+
+    private func rescheduleReminder() {
+        guard reminderOn else { return }
+        Reminders.schedule(minutes: reminderMinutes, loggedDays: Set(entries.map(\.dayKey)))
     }
 
     private func savePlan() {

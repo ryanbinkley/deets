@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import DeetsCore
 
 enum AppTab: String, CaseIterable {
@@ -12,9 +13,20 @@ struct LogRequest: Identifiable {
 }
 
 struct RootView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
+    @Query private var entries: [Entry]
+    @Query private var overrides: [UsualOverride]
+    @ObservedObject private var actions = ActionCenter.shared
+    @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
+    @AppStorage("reminderOn") private var reminderOn = false
+    @AppStorage("reminderMinutes") private var reminderMinutes = 9 * 60
+
     @State private var tab: AppTab = .today
     @State private var logRequest: LogRequest?
     @State private var showSettings = false
+    @State private var toast: String?
+    @State private var lastEntry: Entry?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,8 +45,68 @@ struct RootView: View {
             TabBar(tab: $tab)
         }
         .background(Theme.paper.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if let toast {
+                ToastView(text: toast, onUndo: undo)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 170)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: toast)
         .sheet(item: $logRequest) { request in LogView(initialDay: request.day) }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .task {
+            handlePending()
+            refreshSystemHooks()
+        }
+        .task(id: toast) {
+            guard toast != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            toast = nil
+        }
+        .onChange(of: actions.pending) { _, _ in handlePending() }
+        .onChange(of: entries.count) { _, _ in refreshSystemHooks() }
+        .onChange(of: overrides.count) { _, _ in refreshSystemHooks() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshSystemHooks() }
+        }
+    }
+
+    /// A quick action logs straight away (with Undo); a reminder tap opens Log a drink for yesterday.
+    private func handlePending() {
+        guard let action = actions.pending else { return }
+        actions.pending = nil
+        switch action {
+        case .log(let recipe):
+            tab = .today
+            logRequest = nil
+            let entry = Entry(day: AppClock.today, recipe: recipe)
+            context.insert(entry)
+            try? context.save()
+            lastEntry = entry
+            toast = "\(recipe.name) · \(Format.amount(entry.standardDrinks)) added to today"
+        case .logYesterday:
+            logRequest = LogRequest(day: AppClock.today.adding(days: -1))
+        }
+    }
+
+    private func undo() {
+        if let lastEntry {
+            context.delete(lastEntry)
+            try? context.save()
+        }
+        lastEntry = nil
+        toast = nil
+    }
+
+    /// Keep the Home Screen quick actions and the reminder schedule in step with the data.
+    private func refreshSystemHooks() {
+        guard !AppClock.isDemo else { return }
+        let units = VolumeUnit(rawValue: unitsRaw) ?? .oz
+        QuickActions.update(UsualStore.current(entries: entries, overrides: overrides), units: units)
+        if reminderOn {
+            Reminders.schedule(minutes: reminderMinutes, loggedDays: Set(entries.map(\.dayKey)))
+        }
     }
 }
 

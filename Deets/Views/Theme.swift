@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import DeetsCore
 
 /// Black, white and one accent. Dark mode flips paper and ink.
 enum Theme {
@@ -78,4 +79,64 @@ struct PlusMark: View {
             .overlay(Circle().stroke(Theme.accent, lineWidth: 1.25))
             .accessibilityHidden(true)
     }
+}
+
+/// − value + with round 44pt buttons.
+struct AmountStepper: View {
+    let value: String
+    let minus: () -> Void
+    let plus: () -> Void
+    let minusLabel: String
+    let plusLabel: String
+
+    var body: some View {
+        HStack {
+            round("−", minusLabel, minus)
+            Spacer(minLength: 4)
+            Text(value).font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Theme.ink).lineLimit(1)
+            Spacer(minLength: 4)
+            round("+", plusLabel, plus)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func round(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(symbol)
+                .font(.system(size: 22, weight: .ultraLight))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+                .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Dark confirmation bar with Undo.
+struct ToastView: View {
+    let text: String
+    let onUndo: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(text).font(.system(size: 15, weight: .light))
+            Spacer()
+            Button("Undo", action: onUndo)
+                .font(.system(size: 15, weight: .medium))
+                .frame(minHeight: 44)
+        }
+        .padding(.leading, 18).padding(.trailing, 12)
+        .frame(minHeight: 52)
+        .foregroundStyle(Theme.paper)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.ink))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Opens the editor for one of The Usual.
+struct UsualEdit: Identifiable {
+    let id = UUID()
+    let recipe: DrinkRecipe
 }

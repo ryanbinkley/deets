@@ -7,6 +7,7 @@ struct LogView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Entry.loggedAt, order: .reverse) private var entries: [Entry]
+    @Query private var overrides: [UsualOverride]
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
 
     @State private var when: Day = AppClock.today
@@ -18,6 +19,7 @@ struct LogView: View {
     @State private var toast: String?
     @State private var lastEntry: Entry?
     @State private var logs = 0
+    @State private var editingUsual: UsualEdit?
 
     init(initialDay: Day = AppClock.today) {
         _when = State(initialValue: initialDay)
@@ -33,7 +35,7 @@ struct LogView: View {
 
     var body: some View {
         let today = AppClock.today
-        let usual = TheUsual.pick(from: entries.map(\.logged), today: today)
+        let usual = UsualStore.current(entries: entries, overrides: overrides, today: today)
 
         ZStack(alignment: .bottom) {
             ScrollView {
@@ -48,6 +50,11 @@ struct LogView: View {
                             Button { log(recipe, count: 1) } label: { usualRow(recipe) }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Add \(recipe.name), \(Volume.label(ml: recipe.volumeML, unit: units)), \(Format.abv(recipe.abv))")
+                                .contextMenu {
+                                    Button { editingUsual = UsualEdit(recipe: recipe) } label: {
+                                        Label("Change size or strength", systemImage: "slider.horizontal.3")
+                                    }
+                                }
                             Hairline()
                         }
                     }
@@ -115,6 +122,7 @@ struct LogView: View {
             try? await Task.sleep(for: .seconds(4))
             toast = nil
         }
+        .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
         .sheet(isPresented: $showCalendar) {
             DayPickerSheet(day: $when, latest: today)
                 .presentationDetents([.medium])
@@ -247,38 +255,6 @@ struct LogView: View {
         }
         lastEntry = nil
         toast = nil
-    }
-}
-
-/// − value + with round 44pt buttons.
-private struct AmountStepper: View {
-    let value: String
-    let minus: () -> Void
-    let plus: () -> Void
-    let minusLabel: String
-    let plusLabel: String
-
-    var body: some View {
-        HStack {
-            round("−", minusLabel, minus)
-            Spacer(minLength: 4)
-            Text(value).font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Theme.ink).lineLimit(1)
-            Spacer(minLength: 4)
-            round("+", plusLabel, plus)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func round(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(symbol)
-                .font(.system(size: 22, weight: .ultraLight))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 44, height: 44)
-                .overlay(Circle().stroke(Theme.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 

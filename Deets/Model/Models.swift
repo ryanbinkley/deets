@@ -52,6 +52,64 @@ final class YearPlan {
     }
 }
 
+/// "From now on, use this instead": an edit to one of The Usual (e.g. Wine 10% → 13%).
+/// Synced through iCloud like everything else.
+@Model
+final class UsualOverride {
+    /// `DrinkRecipe.key` of the recipe being replaced.
+    var fromKey: String = ""
+    var kindRaw: String = DrinkKind.wine.rawValue
+    var name: String = ""
+    var volumeML: Double = 0
+    var abv: Double = 0
+    var updatedAt: Date = Date()
+
+    init(from old: DrinkRecipe, to new: DrinkRecipe) {
+        self.fromKey = old.key
+        set(new)
+    }
+
+    var recipe: DrinkRecipe {
+        DrinkRecipe(kind: DrinkKind(rawValue: kindRaw) ?? .wine, name: name, volumeML: volumeML, abv: abv)
+    }
+
+    func set(_ r: DrinkRecipe) {
+        kindRaw = r.kind.rawValue
+        name = r.name
+        volumeML = r.volumeML
+        abv = r.abv
+        updatedAt = .now
+    }
+}
+
+extension Array where Element == UsualOverride {
+    var replacements: [String: DrinkRecipe] {
+        var out: [String: DrinkRecipe] = [:]
+        for o in sorted(by: { $0.updatedAt < $1.updatedAt }) { out[o.fromKey] = o.recipe }
+        return out
+    }
+}
+
+enum UsualStore {
+    /// The three drinks offered for one-tap logging, with any edits applied.
+    static func current(entries: [Entry], overrides: [UsualOverride], today: Day = AppClock.today) -> [DrinkRecipe] {
+        TheUsual.pick(from: entries.map(\.logged), today: today, replacing: overrides.replacements)
+    }
+
+    /// Replace `old` with `new` from now on. Anything that already pointed at `old` follows along.
+    @MainActor
+    static func replace(_ old: DrinkRecipe, with new: DrinkRecipe, overrides: [UsualOverride], context: ModelContext) {
+        guard old != new else { return }
+        for o in overrides where o.recipe == old { o.set(new) }
+        if let existing = overrides.first(where: { $0.fromKey == old.key }) {
+            existing.set(new)
+        } else {
+            context.insert(UsualOverride(from: old, to: new))
+        }
+        try? context.save()
+    }
+}
+
 enum PlanStore {
     /// The year's plan; until one is set, the WHO low-risk level.
     static func amount(for year: Int, in plans: [YearPlan]) -> Double {

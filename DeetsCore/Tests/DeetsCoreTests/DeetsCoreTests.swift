@@ -149,6 +149,23 @@ final class TheUsualTests: XCTestCase {
         XCTAssertEqual(Array(picks.dropFirst()), Array(TheUsual.defaults.prefix(2)))
     }
 
+    func testEditedUsualReplacesTheOldOne() {
+        let tenPercent = DrinkRecipe(kind: .wine, name: "Wine", volumeML: 175, abv: 10)
+        let thirteen = DrinkRecipe(kind: .wine, name: "Wine", volumeML: 175, abv: 13)
+        let log = [
+            LoggedDrink(day: today.adding(days: -2), recipe: tenPercent, count: 3),
+            LoggedDrink(day: today.adding(days: -5), recipe: lager, count: 2)
+        ]
+        let picks = TheUsual.pick(from: log, today: today, replacing: [tenPercent.key: thirteen])
+        XCTAssertEqual(picks.first, thirteen)
+        XCTAssertFalse(picks.contains(tenPercent))
+        XCTAssertEqual(picks[1], lager)
+        // Defaults can be replaced too.
+        let pint = TheUsual.defaults[1]
+        let strongPint = DrinkRecipe(kind: .beer, name: "Pint", volumeML: 473, abv: 7)
+        XCTAssertTrue(TheUsual.pick(from: [], today: today, replacing: [pint.key: strongPint]).contains(strongPint))
+    }
+
     func testRecipesMatchAfterRounding() {
         XCTAssertEqual(DrinkRecipe(kind: .wine, name: "wine", volumeML: 177.2, abv: 13.04), wine)
         XCTAssertNotEqual(DrinkRecipe(kind: .wine, name: "Wine", volumeML: 177, abv: 14), wine)
