@@ -1,0 +1,3 @@
+// The bundle ID registered for Deets in the Apple Developer portal (see docs/APPLE_SETUP.md).
+// If you register a different one, change it here and push.
+DEETS_BUNDLE_ID = com.ryanbinkley.deets
