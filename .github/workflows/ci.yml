@@ -1,11 +1,12 @@
 name: CI
 
-# Every push: test the core logic on Linux (cheap), then build the app and run the screenshot
-# test on a Mac (macOS minutes cost 10× on a private repo, so this job only runs once core passes).
-# Pushes to main, or a manual run with "Upload to TestFlight" ticked, also ship a TestFlight build.
+# Pushes to main: test the core logic on Linux (cheap), then build the app and run the screenshot
+# test on a Mac, then ship a TestFlight build. macOS minutes count 10x against a private repo's
+# free allowance, so other branches only run when started by hand (Actions > CI > Run workflow;
+# tick "Upload to TestFlight" to ship from that branch too).
 on:
   push:
-    branches-ignore: [ci-screenshots]
+    branches: [main]
   workflow_dispatch:
     inputs:
       testflight:
