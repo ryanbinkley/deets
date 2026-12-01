@@ -116,27 +116,96 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.secrets.outputs.ready == 'true'
+      - name: Check the App Store Connect key with Apple
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig) "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          # Tidies the secrets (stray spaces, lost line breaks from copying on an iPad), checks their
+          # shape, then asks Apple whether it accepts the key. Never prints the secret values.
+          import json, os, re, sys, time, urllib.error, urllib.request
+          import jwt
+
+          raw = os.environ["ASC_KEY_P8"]
+          kid = re.sub(r"\s", "", os.environ["ASC_KEY_ID"])
+          iss = re.sub(r"\s", "", os.environ["ASC_ISSUER_ID"])
+          team = re.sub(r"\s", "", os.environ["APPLE_TEAM_ID"])
+          for value in (kid, iss, team):
+              print(f"::add-mask::{value}")
+
+          problems = []
+          if "BEGIN" not in raw or "END" not in raw:
+              problems.append("ASC_KEY_P8 should include the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines.")
+          if len(kid) != 10:
+              problems.append(f"ASC_KEY_ID should be 10 characters; it is {len(kid)}.")
+          if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", iss.lower()):
+              hint = " It may be swapped with ASC_KEY_ID." if len(iss) == 10 else ""
+              problems.append(f"ASC_ISSUER_ID should look like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (36 characters with dashes); it is {len(iss)} characters.{hint}")
+          if len(team) != 10:
+              problems.append(f"APPLE_TEAM_ID should be 10 characters; it is {len(team)}.")
+
+          body = re.sub(r"-----(BEGIN|END)[A-Z ]*-----", "", raw)
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n-----END PRIVATE KEY-----\n"
+          try:
+              now = int(time.time())
+              token = jwt.encode({"iss": iss, "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+                                 pem, algorithm="ES256", headers={"kid": kid, "typ": "JWT"})
+          except Exception as e:
+              problems.append(f"ASC_KEY_P8 couldn't be read as a private key ({type(e).__name__}). Copy the whole .p8 text again.")
+          if problems:
+              for p in problems:
+                  print(f"::error::{p}")
+              sys.exit(1)
+
+          key_path = os.path.join(os.environ["RUNNER_TEMP"], f"AuthKey_{kid}.p8")
+          with open(key_path, "w") as fh:
+              fh.write(pem)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"CLEAN_KEY_ID={kid}\nCLEAN_ISSUER_ID={iss}\nCLEAN_TEAM_ID={team}\nKEY_PATH={key_path}\n")
+
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?fields[apps]=bundleId&limit=200",
+                                       headers={"Authorization": f"Bearer {token}"})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  ids = [a["attributes"]["bundleId"] for a in json.load(r)["data"]]
+          except urllib.error.HTTPError as e:
+              if e.code == 401:
+                  print("::error::Apple rejected the key (401). Check that ASC_KEY_ID and ASC_ISSUER_ID come from the same key "
+                        "under App Store Connect > Users and Access > Integrations > Team Keys (not Individual Keys), "
+                        "and that ASC_KEY_P8 is that key's text. A key made in the last few minutes can need a little longer.")
+              elif e.code == 403:
+                  print("::error::Apple accepted the key but it lacks permission (403). Give the key Admin access.")
+              else:
+                  print(f"::error::App Store Connect answered HTTP {e.code}.")
+              sys.exit(1)
+          print(f"Apple accepted the key. Apps on the account: {len(ids)}.")
+          bundle = os.environ.get("BUNDLE_ID", "").strip()
+          if bundle and bundle not in ids:
+              print(f"::error::No app with bundle ID {bundle} in App Store Connect yet. Create it under Apps > + > New App.")
+              sys.exit(1)
+          PY
       - name: Archive and upload
         if: steps.secrets.outputs.ready == 'true'
         run: |
           set -euo pipefail
           brew install xcodegen
           xcodegen generate
-          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          printf '%s' "$ASC_KEY_P8" > "$KEY"
-          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$CLEAN_KEY_ID" -authenticationKeyIssuerID "$CLEAN_ISSUER_ID")
           BUILD_NUMBER=$(( 100 + ${{ github.run_number }} ))
           xcodebuild archive \
             -project Deets.xcodeproj -scheme Deets -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Deets.xcarchive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${AUTH[@]}"
+            DEVELOPMENT_TEAM="$CLEAN_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${AUTH[@]}"
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>teamID</key><string>$CLEAN_TEAM_ID</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
