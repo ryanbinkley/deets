@@ -1,0 +1,220 @@
+import SwiftUI
+import SwiftData
+import DeetsCore
+
+/// A year of dots: one row per month, one dot per day. Dry days are tiny grey dots, drinking days
+/// orange and sized to your own range. Tap any past day to see, delete or add its drinks.
+struct HistoryView: View {
+    @Environment(\.modelContext) private var context
+    @Query private var entries: [Entry]
+    let onLog: (Day) -> Void
+
+    @State private var year = AppClock.today.year
+    @State private var selected: Day?
+
+    var body: some View {
+        let today = AppClock.today
+        let totals = entries.totals
+        let t = TrendSummary(totals: totals, annualPlan: 0, year: year, today: today)
+        let yearValues = totals.values(inYear: year)
+        let scale = DotScale(values: yearValues)
+        let drinkDays = t.daily.prefix(t.finishedDays).filter { $0 > 0 }.count
+        let firstYear = min(totals.firstDay?.year ?? today.year, today.year)
+        let day = selected ?? defaultDay(totals: totals, today: today)
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("History").font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    Button { changeYear(-1) } label: { chevron("chevron.left", enabled: year > firstYear) }
+                        .disabled(year <= firstYear)
+                        .accessibilityLabel("Previous year")
+                    Text(String(year)).font(.system(size: 15))
+                    Button { changeYear(1) } label: { chevron("chevron.right", enabled: year < today.year) }
+                        .disabled(year >= today.year)
+                        .accessibilityLabel("Next year")
+                }
+                .foregroundStyle(Theme.ink)
+
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(Format.amount(yearValues.reduce(0, +)))
+                        .font(.system(size: 56, weight: .ultraLight))
+                        .tracking(-2)
+                    Text("standard drinks").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 20)
+                Text("\(drinkDays) days with drinks · \(t.trackedDays - drinkDays) dry days")
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 8)
+
+                VStack(spacing: 0) {
+                    ForEach(1...12, id: \.self) { month in
+                        MonthRow(year: year, month: month, totals: totals, today: today, selected: day, scale: scale) {
+                            selected = $0
+                        }
+                    }
+                }
+                .padding(.top, 24)
+
+                DayDetail(day: day, entries: entries.filter { $0.dayKey == day.key }, total: totals[day],
+                          onAdd: { onLog(day) }, onDelete: delete)
+                    .padding(.top, 24)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+    }
+
+    private func chevron(_ name: String, enabled: Bool) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .light))
+            .foregroundStyle(enabled ? Theme.muted : Theme.line)
+            .frame(width: 44, height: 44)
+    }
+
+    private func changeYear(_ delta: Int) {
+        year += delta
+        selected = nil
+    }
+
+    /// The most recent drinking day in the year (today if none).
+    private func defaultDay(totals: DayTotals, today: Day) -> Day {
+        let days = totals.byDay.keys.filter { $0.year == year && $0 <= today }
+        if let latest = days.max() { return latest }
+        return year == today.year ? today : Day(year: year, month: 12, day: 31)
+    }
+
+    private func delete(_ entry: Entry) {
+        context.delete(entry)
+        try? context.save()
+    }
+}
+
+private struct MonthRow: View {
+    let year: Int
+    let month: Int
+    let totals: DayTotals
+    let today: Day
+    let selected: Day
+    let scale: DotScale
+    let onSelect: (Day) -> Void
+
+    private static let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    var body: some View {
+        let first = Day(year: year, month: month, day: 1)
+        let next = month == 12 ? Day(year: year + 1, month: 1, day: 1) : Day(year: year, month: month + 1, day: 1)
+        let length = first.days(to: next)
+        let monthTotal = (0..<length).reduce(0.0) { $0 + totals[first.adding(days: $1)] }
+
+        HStack(spacing: 0) {
+            Text(Self.names[month - 1])
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 28, alignment: .leading)
+            GeometryReader { geo in
+                let pitch = geo.size.width / 31
+                Canvas { ctx, size in
+                    let cy = size.height / 2
+                    func circle(_ d: Int, _ r: CGFloat) -> Path {
+                        let cx = pitch * (CGFloat(d) - 0.5)
+                        return Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+                    }
+                    var drinks = Path()
+                    for d in 1...length {
+                        let day = Day(year: year, month: month, day: d)
+                        if day > today { break }
+                        let v = totals[day]
+                        if v > 0 {
+                            drinks.addPath(circle(d, CGFloat(scale.radius(v))))
+                        } else if day == today {
+                            ctx.stroke(circle(d, 3.5), with: .color(Theme.ink), lineWidth: 1.25)
+                        } else {
+                            ctx.fill(circle(d, 1.4), with: .color(Theme.dot))
+                        }
+                    }
+                    // Overlapping days merge into one shape.
+                    ctx.fill(drinks, with: .color(Theme.accent))
+                    if selected.year == year && selected.month == month {
+                        let v = totals[selected]
+                        let r = v > 0 ? CGFloat(scale.radius(v)) : 3.5
+                        ctx.stroke(circle(selected.day, r), with: .color(Theme.ink), lineWidth: 1.5)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { location in
+                    let d = Int(location.x / pitch) + 1
+                    guard d >= 1, d <= length else { return }
+                    let day = Day(year: year, month: month, day: d)
+                    if day <= today { onSelect(day) }
+                }
+            }
+            .frame(height: 26)
+            Text(monthTotal > 0 ? (monthTotal >= 100 ? Format.whole(monthTotal) : Format.amount(monthTotal)) : "—")
+                .font(.system(size: 11, weight: .light))
+                .foregroundStyle(monthTotal > 0 ? Theme.ink : Theme.muted)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Self.names[month - 1]): \(Format.amount(monthTotal)) standard drinks")
+    }
+}
+
+private struct DayDetail: View {
+    let day: Day
+    let entries: [Entry]
+    let total: Double
+    let onAdd: () -> Void
+    let onDelete: (Entry) -> Void
+
+    @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
+
+    var body: some View {
+        let units = VolumeUnit(rawValue: unitsRaw) ?? .oz
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(day.longTitle).font(.system(size: 17))
+                Spacer()
+                Text(total > 0 ? Format.amount(total) : "Dry").font(.system(size: 17, weight: .light))
+            }
+            .foregroundStyle(Theme.ink)
+            Hairline().padding(.top, 10)
+            ForEach(entries.sorted { $0.loggedAt < $1.loggedAt }) { entry in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.count > 1 ? "\(entry.name) × \(entry.count)" : entry.name)
+                            .font(.system(size: 16, weight: .light))
+                            .foregroundStyle(Theme.ink)
+                        Text("\(Volume.label(ml: entry.volumeML, unit: units)) · \(Format.abv(entry.abv))")
+                            .font(.system(size: 13, weight: .light))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Text(Format.amount(entry.standardDrinks))
+                        .font(.system(size: 15, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                }
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button(role: .destructive) { onDelete(entry) } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+                Hairline()
+            }
+            Button(action: onAdd) {
+                HStack(spacing: 12) {
+                    PlusMark(size: 28)
+                    Text("Add a drink to this day").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                }
+                .frame(minHeight: 52)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add a drink to \(day.longTitle)")
+        }
+    }
+}

@@ -1,12 +1,19 @@
 import SwiftUI
+import DeetsCore
 
 enum AppTab: String, CaseIterable {
     case today = "Today", history = "History", trends = "Trends"
 }
 
+/// Opens Log a drink set to a particular day.
+struct LogRequest: Identifiable {
+    let id = UUID()
+    let day: Day
+}
+
 struct RootView: View {
     @State private var tab: AppTab = .today
-    @State private var showLog = false
+    @State private var logRequest: LogRequest?
     @State private var showSettings = false
 
     var body: some View {
@@ -14,18 +21,19 @@ struct RootView: View {
             Group {
                 switch tab {
                 case .today:
-                    TodayView(showLog: $showLog, showSettings: $showSettings)
+                    TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
+                              onSettings: { showSettings = true })
                 case .history:
-                    ComingSoonView(title: "History", note: "The year of dots arrives in the next build.")
+                    HistoryView(onLog: { logRequest = LogRequest(day: $0) })
                 case .trends:
-                    ComingSoonView(title: "Trends", note: "Charts and projections arrive in the next build.")
+                    TrendsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             TabBar(tab: $tab)
         }
         .background(Theme.paper.ignoresSafeArea())
-        .sheet(isPresented: $showLog) { LogView() }
+        .sheet(item: $logRequest) { request in LogView(initialDay: request.day) }
         .sheet(isPresented: $showSettings) { SettingsView() }
     }
 }
@@ -51,6 +59,7 @@ struct TabBar: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(item.rawValue)
                     .accessibilityAddTraits(tab == item ? .isSelected : [])
                 }
             }
@@ -58,24 +67,5 @@ struct TabBar: View {
             .padding(.top, 8)
         }
         .background(Theme.paper)
-    }
-}
-
-struct ComingSoonView: View {
-    let title: String
-    let note: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 17, weight: .semibold)).frame(height: 44)
-            Spacer()
-            Text(note)
-                .font(.system(size: 15, weight: .light))
-                .foregroundStyle(Theme.muted)
-                .frame(maxWidth: .infinity)
-            Spacer()
-        }
-        .foregroundStyle(Theme.ink)
-        .padding(.horizontal, 24)
     }
 }

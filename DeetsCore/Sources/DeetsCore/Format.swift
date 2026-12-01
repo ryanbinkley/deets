@@ -8,6 +8,9 @@ public enum Format {
         return String(format: "%.1f", value)
     }
 
+    /// Rounded to a whole number: "178", "1,183".
+    public static func whole(_ value: Double) -> String { grouped(Int(value.rounded())) }
+
     /// The value exactly as `amount(_:)` displays it.
     public static func shown(_ value: Double) -> Double {
         value >= 1000 ? value.rounded() : (value * 10).rounded() / 10

@@ -36,6 +36,29 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
         sleep(1)
         snap("05-settings")
+        app.buttons["Done"].tap()
+
+        XCTAssertTrue(app.buttons["History"].waitForExistence(timeout: 5))
+        app.buttons["History"].tap()
+        XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("06-history")
+
+        // Add to the selected day opens Log a drink.
+        let addToDay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add a drink to '")).firstMatch
+        if addToDay.waitForExistence(timeout: 3) {
+            addToDay.tap()
+            XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+            app.buttons["Close"].tap()
+        }
+
+        app.buttons["Trends"].tap()
+        XCTAssertTrue(app.staticTexts["projected"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("07-trends")
+        app.swipeUp()
+        sleep(1)
+        snap("08-trends-scrolled")
     }
 
     private func snap(_ name: String) {

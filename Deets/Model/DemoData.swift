@@ -2,14 +2,14 @@ import Foundation
 import SwiftData
 import DeetsCore
 
-/// Made-up history for screenshots (`-demo`): about 200 days of a light, weekend-leaning drinker.
+/// Made-up history for screenshots (`-demo`): about two years of a light, weekend-leaning drinker.
 enum DemoData {
     @MainActor
     static func seed(_ context: ModelContext) {
         let today = AppClock.today
         var rng = SplitMix64(seed: 7)
         let wine = TheUsual.defaults[0], pint = TheUsual.defaults[1], longneck = TheUsual.defaults[2]
-        for back in 1...200 {
+        for back in 1...700 {
             let day = today.adding(days: -back)
             // Fri/Sat more likely; nothing in the last week so the dry streak shows.
             let weekdayChance: [Int: Double] = [6: 0.45, 7: 0.5, 1: 0.2]   // Fri, Sat, Sun

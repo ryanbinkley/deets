@@ -19,6 +19,10 @@ struct LogView: View {
     @State private var lastEntry: Entry?
     @State private var logs = 0
 
+    init(initialDay: Day = AppClock.today) {
+        _when = State(initialValue: initialDay)
+    }
+
     private var units: VolumeUnit { VolumeUnit(rawValue: unitsRaw) ?? .oz }
 
     private var custom: DrinkRecipe {

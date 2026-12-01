@@ -7,8 +7,8 @@ import DeetsCore
 struct TodayView: View {
     @Query private var entries: [Entry]
     @Query private var plans: [YearPlan]
-    @Binding var showLog: Bool
-    @Binding var showSettings: Bool
+    let onLog: () -> Void
+    let onSettings: () -> Void
 
     var body: some View {
         let today = AppClock.today
@@ -21,7 +21,7 @@ struct TodayView: View {
             HStack {
                 Text("Deets").font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button { showSettings = true } label: {
+                Button(action: onSettings) {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 18, weight: .light))
                         .frame(width: 44, height: 44, alignment: .trailing)
@@ -66,7 +66,7 @@ struct TodayView: View {
             }
             Spacer(minLength: 24)
 
-            Button { showLog = true } label: {
+            Button(action: onLog) {
                 HStack(spacing: 10) {
                     Text("+").font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Theme.accent)
                     Text("Log a drink").font(.system(size: 17))
