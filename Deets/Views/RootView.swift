@@ -19,12 +19,15 @@ struct RootView: View {
     @Query private var overrides: [UsualOverride]
     @ObservedObject private var actions = ActionCenter.shared
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
-    @AppStorage("reminderOn") private var reminderOn = false
-    @AppStorage("reminderMinutes") private var reminderMinutes = 9 * 60
+    @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
+    @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
+    @AppStorage("onboarded") private var onboarded = false
 
     @State private var tab: AppTab = .today
     @State private var logRequest: LogRequest?
     @State private var showSettings = false
+    @State private var showOnboarding = false
+    @State private var checkIn: CheckInRequest?
     @State private var toast: String?
     @State private var lastEntry: Entry?
 
@@ -55,7 +58,11 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.2), value: toast)
         .sheet(item: $logRequest) { request in LogView(initialDay: request.day) }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
+        .fullScreenCover(isPresented: $showOnboarding, onDismiss: refreshSystemHooks) { OnboardingView() }
         .task {
+            // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
+            if !onboarded && (!AppClock.isDemo || AppClock.has("-onboarding")) { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
         }
@@ -72,7 +79,8 @@ struct RootView: View {
         }
     }
 
-    /// A quick action logs straight away (with Undo); a reminder tap opens Log a drink for yesterday.
+    /// A quick action logs straight away (with Undo); a check-in opens Log a drink (one day)
+    /// or the day-by-day list (a week or month).
     private func handlePending() {
         guard let action = actions.pending else { return }
         actions.pending = nil
@@ -85,8 +93,14 @@ struct RootView: View {
             try? context.save()
             lastEntry = entry
             toast = "\(recipe.name) · \(Format.amount(entry.standardDrinks)) added to today"
-        case .logYesterday:
-            logRequest = LogRequest(day: AppClock.today.adding(days: -1))
+        case .checkIn(let from, let through):
+            logRequest = nil
+            showSettings = false
+            if from == through {
+                logRequest = LogRequest(day: from)
+            } else {
+                checkIn = CheckInRequest(from: from, through: through)
+            }
         }
     }
 
@@ -104,8 +118,11 @@ struct RootView: View {
         guard !AppClock.isDemo else { return }
         let units = VolumeUnit(rawValue: unitsRaw) ?? .oz
         QuickActions.update(UsualStore.current(entries: entries, overrides: overrides), units: units)
-        if reminderOn {
-            Reminders.schedule(minutes: reminderMinutes, loggedDays: Set(entries.map(\.dayKey)))
+        let frequency = CheckInFrequency(rawValue: frequencyRaw) ?? .none
+        if frequency == .none {
+            CheckIns.cancel()
+        } else {
+            CheckIns.schedule(frequency, bedtimeMinutes: bedtimeMinutes, totals: entries.totals)
         }
     }
 }

@@ -20,6 +20,11 @@ struct DeetsApp: App {
         }
         if AppClock.isDemo {
             DemoData.seed(container.mainContext)
+            // `-checkin` opens last week's check-in, for screenshots.
+            if AppClock.has("-checkin") {
+                let today = AppClock.today
+                ActionCenter.shared.pending = .checkIn(from: today.adding(days: -8), through: today.adding(days: -2))
+            }
         }
     }
 

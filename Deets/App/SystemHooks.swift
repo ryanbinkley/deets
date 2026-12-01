@@ -11,8 +11,9 @@ final class ActionCenter: ObservableObject {
     enum Action: Equatable {
         /// Log this drink for today right away (from a Home Screen quick action).
         case log(DrinkRecipe)
-        /// Open Log a drink set to yesterday (from the morning reminder).
-        case logYesterday
+        /// Ask about these days (from a bedtime check-in): one day opens Log a drink,
+        /// a week or month opens the day-by-day list.
+        case checkIn(from: Day, through: Day)
     }
 
     @Published var pending: Action?
@@ -25,7 +26,14 @@ final class ActionCenter: ObservableObject {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: CheckIns.category, actions: [
+                UNNotificationAction(identifier: CheckIns.logAction, title: "Log a drink", options: [.foreground]),
+                UNNotificationAction(identifier: CheckIns.nothingAction, title: "Nothing to add", options: [])
+            ], intentIdentifiers: [])
+        ])
         return true
     }
 
@@ -42,8 +50,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.notification.request.content.categoryIdentifier == Reminders.category {
-            Task { @MainActor in ActionCenter.shared.pending = .logYesterday }
+        let content = response.notification.request.content
+        let opens = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            || response.actionIdentifier == CheckIns.logAction
+        if content.categoryIdentifier == CheckIns.category, opens,
+           let from = (content.userInfo["from"] as? String).flatMap({ Day(key: $0) }),
+           let through = (content.userInfo["through"] as? String).flatMap({ Day(key: $0) }) {
+            Task { @MainActor in ActionCenter.shared.pending = .checkIn(from: from, through: through) }
         }
         completionHandler()
     }
@@ -93,36 +106,52 @@ enum QuickActions {
     }
 }
 
-/// The morning reminder: "Anything to log from yesterday?"
+/// Bedtime check-ins: "Did you drink today / this week / this month?"
 ///
-/// Scheduled a week or two ahead and refreshed whenever the app opens or something is logged.
-/// A morning is skipped when the day before already has drinks logged (you clearly remembered).
-enum Reminders {
-    static let category = "deets.log-yesterday"
-    static let daysAhead = 14
+/// Scheduled ahead (see `CheckInPlan.upcoming`) and refreshed whenever the app opens or
+/// something is logged, so the message can say what's already been logged.
+enum CheckIns {
+    static let category = "deets.checkin"
+    static let logAction = "deets.checkin.log"
+    static let nothingAction = "deets.checkin.nothing"
 
     static func requestPermission() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    static func schedule(minutes: Int, loggedDays: Set<String>, today: Day = AppClock.today) {
+    static func schedule(_ frequency: CheckInFrequency, bedtimeMinutes: Int, totals: DayTotals, today: Day = AppClock.today) {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
-        for offset in 0..<daysAhead {
-            let day = today.adding(days: offset)
-            if loggedDays.contains(day.adding(days: -1).key) { continue }
-            let when = DateComponents(year: day.year, month: day.month, day: day.day, hour: minutes / 60, minute: minutes % 60)
+        for checkIn in CheckInPlan.upcoming(frequency, today: today, totals: totals) {
+            let night = checkIn.night
+            let when = DateComponents(year: night.year, month: night.month, day: night.day,
+                                      hour: bedtimeMinutes / 60, minute: bedtimeMinutes % 60)
             guard let fire = Calendar.current.date(from: when), fire > Date() else { continue }
             let content = UNMutableNotificationContent()
             content.title = "Deets"
-            content.body = "Anything to log from yesterday?"
+            content.body = checkIn.message
             content.categoryIdentifier = category
-            center.add(UNNotificationRequest(identifier: "reminder-\(day.key)", content: content,
+            content.userInfo = ["from": checkIn.from.key, "through": checkIn.through.key]
+            center.add(UNNotificationRequest(identifier: "checkin-\(night.key)", content: content,
                                              trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
         }
     }
 
     static func cancel() {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    }
+}
+
+/// Bedtime as minutes after midnight <-> a Date for pickers.
+enum Bedtime {
+    static let defaultMinutes = 22 * 60 + 30
+
+    static func date(_ minutes: Int) -> Date {
+        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    static func minutes(_ date: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 22) * 60 + (c.minute ?? 30)
     }
 }

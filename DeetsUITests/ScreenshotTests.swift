@@ -84,6 +84,35 @@ final class ScreenshotTests: XCTestCase {
         snap("08-trends-scrolled")
     }
 
+    func testFirstLaunch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-today", "2026-12-01", "-onboarding"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("11-first-launch-plan")
+        app.buttons["Next"].tap()
+
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("12-first-launch-check-ins")
+        // Choose None so the test isn't interrupted by the notification permission prompt.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'None'")).firstMatch.tap()
+        app.buttons["Start"].tap()
+        XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 10))
+    }
+
+    func testWeeklyCheckIn() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-today", "2026-12-01", "-checkin"]
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["This week"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("13-check-in-week")
+    }
+
     private func snap(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)

@@ -11,8 +11,8 @@ struct SettingsView: View {
     @Query private var overrides: [UsualOverride]
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("showWHO") private var showWHO = true
-    @AppStorage("reminderOn") private var reminderOn = false
-    @AppStorage("reminderMinutes") private var reminderMinutes = 9 * 60
+    @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
+    @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
 
     @State private var planText = ""
     @State private var importing = false
@@ -78,20 +78,29 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                 }
 
-                group("Reminder") {
-                    row("Morning reminder") {
-                        Toggle("Morning reminder", isOn: Binding(get: { reminderOn }, set: setReminder))
-                            .labelsHidden()
-                            .tint(Theme.ink)
+                group("Check-in") {
+                    row("Check-in") {
+                        Picker("Check-in", selection: Binding(get: { frequency }, set: setFrequency)) {
+                            ForEach(CheckInFrequency.allCases, id: \.self) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(Theme.muted)
                     }
-                    if reminderOn {
-                        row("Time") {
-                            DatePicker("Time", selection: reminderTime, displayedComponents: .hourAndMinute)
+                    if frequency != .none {
+                        row("Bedtime") {
+                            DatePicker("Bedtime", selection: Binding(
+                                get: { Bedtime.date(bedtimeMinutes) },
+                                set: { bedtimeMinutes = Bedtime.minutes($0); reschedule() }),
+                                       displayedComponents: .hourAndMinute)
                                 .labelsHidden()
                         }
                     }
                 }
-                Text("\u{201C}Anything to log from yesterday?\u{201D} Skipped when the day before already has drinks logged.")
+                Text(frequency == .none
+                     ? "Turn on a bedtime prompt that asks whether you drank and lets you log it."
+                     : "\(frequency.detail): asks whether you drank and lets you log it.")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 8)
@@ -159,36 +168,28 @@ struct SettingsView: View {
         }
     }
 
-    private var reminderTime: Binding<Date> {
-        Binding(
-            get: { Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: Date()) ?? Date() },
-            set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                reminderMinutes = (c.hour ?? 9) * 60 + (c.minute ?? 0)
-                rescheduleReminder()
-            })
-    }
+    private var frequency: CheckInFrequency { CheckInFrequency(rawValue: frequencyRaw) ?? .none }
 
-    private func setReminder(_ on: Bool) {
-        guard on else {
-            reminderOn = false
-            Reminders.cancel()
+    private func setFrequency(_ new: CheckInFrequency) {
+        guard new != .none else {
+            frequencyRaw = new.rawValue
+            CheckIns.cancel()
             return
         }
         Task { @MainActor in
-            if await Reminders.requestPermission() {
-                reminderOn = true
-                rescheduleReminder()
+            if await CheckIns.requestPermission() {
+                frequencyRaw = new.rawValue
+                reschedule()
             } else {
-                reminderOn = false
-                message = "To get reminders, allow notifications for Deets in the Settings app."
+                frequencyRaw = CheckInFrequency.none.rawValue
+                message = "To get check-ins, allow notifications for Deets in the Settings app."
             }
         }
     }
 
-    private func rescheduleReminder() {
-        guard reminderOn else { return }
-        Reminders.schedule(minutes: reminderMinutes, loggedDays: Set(entries.map(\.dayKey)))
+    private func reschedule() {
+        guard frequency != .none else { return }
+        CheckIns.schedule(frequency, bedtimeMinutes: bedtimeMinutes, totals: entries.totals)
     }
 
     private func savePlan() {

@@ -132,7 +132,8 @@ extension Array where Element == Entry {
 }
 
 enum AppClock {
-    static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
+    static var isDemo: Bool { has("-demo") }
+    static func has(_ argument: String) -> Bool { ProcessInfo.processInfo.arguments.contains(argument) }
 
     /// Today, or the day passed as `-today 2026-12-01` (for repeatable screenshots).
     static var today: Day {
