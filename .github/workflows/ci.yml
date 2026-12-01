@@ -183,8 +183,10 @@ jobs:
               sys.exit(1)
           print(f"Apple accepted the key. Apps on the account: {len(ids)}.")
           bundle = os.environ.get("BUNDLE_ID", "").strip()
-          if bundle and bundle not in ids:
-              print(f"::error::No app with bundle ID {bundle} in App Store Connect yet. Create it under Apps > + > New App.")
+          if bundle and bundle.lower() not in [i.lower() for i in ids]:
+              found = ", ".join(ids) if ids else "none"
+              print(f"::error::No app with bundle ID {bundle} in App Store Connect yet (apps found: {found}). "
+                    "Create it under Apps > + > New App, choosing that bundle ID.")
               sys.exit(1)
           PY
       - name: Archive and upload
