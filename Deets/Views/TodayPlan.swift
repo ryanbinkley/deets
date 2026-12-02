@@ -15,7 +15,7 @@ struct TodayPlanBlocks: View {
         let t = PlanToday(plan: plan, totals: totals, today: today)
         let scale = DotScale(values: (0..<91).map { totals[today.adding(days: -$0)] })
         VStack(alignment: .leading, spacing: 0) {
-            PeriodBlock(title: "Last 7 days", note: "\(t.dryKept) of \(t.dryPlanned) dry day\(t.dryPlanned == 1 ? "" : "s")",
+            PeriodBlock(title: "Last 7 days", note: dryNote(t),
                         window: t.last7, numberSize: 72) {
                 let days = (0..<7).map { today.adding(days: $0 - 6) }
                 DotStrip(values: days.dropLast().map { totals[$0] }, today: totals[today], scale: scale, style: .week)
@@ -47,6 +47,17 @@ struct TodayPlanBlocks: View {
                     .padding(.top, 16)
             }
         }
+    }
+}
+
+extension TodayPlanBlocks {
+    /// "1 of 2 dry days", or "3 dry days · plan 2" once they've kept more than the plan asks.
+    func dryNote(_ t: PlanToday) -> String {
+        let goal: Int
+        if case .steps = plan, let p = t.tracker.progress { goal = p.dryDays } else { goal = t.dryPlanned }
+        let kept = t.dryKept
+        if kept <= goal { return "\(kept) of \(goal) dry day\(goal == 1 ? "" : "s")" }
+        return "\(kept) dry day\(kept == 1 ? "" : "s") · plan \(goal)"
     }
 }
 
@@ -114,7 +125,7 @@ struct Staircase: View {
             let planned = (0..<weeks).map { cw in plan.week(at: tracker.planWeek(calendarWeek: cw)).reduce(0, +) }
             let top = max(plan.now.total, today.weeks.map(\.amount).max() ?? 0) * 1.05
             let b = size.height - 4, h = size.height - 8
-            let x = { (w: Double) in CGFloat(w / Double(weeks)) * size.width }
+            let x = { (w: Double) in 5 + CGFloat(w / Double(weeks)) * (size.width - 10) }
             let y = { (v: Double) in b - CGFloat(v / max(top, 0.1)) * h }
             var stairs = Path()
             for (w, v) in planned.enumerated() {

@@ -28,18 +28,35 @@ public struct TypicalWeek: Codable, Equatable, Sendable {
         return n == 0 ? 0 : total / Double(n)
     }
 
-    /// Their real average week from logged history: the last 13 weeks before `today`, by weekday.
-    /// Nil when the history doesn't reach back at least four weeks.
+    /// Their real week from logged history: the last 13 weeks before `today`, by weekday.
+    ///
+    /// A weekday they drink on at least one week in three is a drinking day, at what they usually
+    /// have when they do; the others are dry. The week is then scaled so it adds up to what they
+    /// really drank on average. (A plain average by weekday would make every day a small drinking
+    /// day and hide the bigger ones.) Nil when the history doesn't reach back at least four weeks.
     public static func fromHistory(_ totals: DayTotals, today: Day, days: Int = 91) -> TypicalWeek? {
         guard let first = totals.firstDay, first.days(to: today) >= 28 else { return nil }
         let span = min(days, first.days(to: today))
-        var sums = Array(repeating: 0.0, count: 7), counts = Array(repeating: 0, count: 7)
+        var sums = Array(repeating: 0.0, count: 7)
+        var counts = Array(repeating: 0, count: 7)
+        var drank = Array(repeating: 0, count: 7)
         for i in 1...span {
             let d = today.adding(days: -i)
             sums[d.mondayIndex] += totals[d]
             counts[d.mondayIndex] += 1
+            if totals[d] > 0 { drank[d.mondayIndex] += 1 }
         }
-        return TypicalWeek((0..<7).map { counts[$0] == 0 ? 0 : sums[$0] / Double(counts[$0]) })
+        let weekly = sums.reduce(0, +) / (Double(span) / 7)
+        guard weekly > 0 else { return TypicalWeek(Array(repeating: 0, count: 7)) }
+        var shape = (0..<7).map { i -> Double in
+            counts[i] > 0 && Double(drank[i]) / Double(counts[i]) >= 1.0 / 3 ? sums[i] / Double(drank[i]) : 0
+        }
+        if shape.allSatisfy({ $0 == 0 }), let i = (0..<7).max(by: { sums[$0] < sums[$1] }) {
+            // Drinks now and then: the weekday they drink on most carries the week.
+            shape[i] = 1
+        }
+        let s = shape.reduce(0, +)
+        return TypicalWeek(shape.map { $0 * weekly / s })
     }
 
     /// A week spread from a weekly total: Friday and Saturday carry a little more, Sunday is dry.

@@ -276,4 +276,22 @@ final class TypicalWeekTests: XCTestCase {
         XCTAssertEqual(w.total, 2, accuracy: 0.001)
         XCTAssertNil(TypicalWeek.fromHistory(DayTotals([(today.adding(days: -3), 1.0)]), today: today))
     }
+
+    func testFromHistoryKeepsDryDaysAndBigDays() {
+        let today = Day(year: 2026, month: 12, day: 1)
+        // Thirteen weeks: 4 on every other Friday and Saturday, 1 on one Monday in thirteen.
+        var pairs: [(Day, Double)] = []
+        for i in 1...91 {
+            let d = today.adding(days: -i)
+            let week = i / 7
+            if (d.mondayIndex == 4 || d.mondayIndex == 5) && week % 2 == 0 { pairs.append((d, 4)) }
+            if d.mondayIndex == 0 && week == 3 { pairs.append((d, 1)) }
+        }
+        let totals = DayTotals(pairs)
+        let w = TypicalWeek.fromHistory(totals, today: today)!
+        XCTAssertEqual(w.dryDays, 5)
+        XCTAssertEqual(w.days[0], 0)
+        XCTAssertEqual(w.total, totals.sum(from: today.adding(days: -91), through: today) / 13, accuracy: 0.001)
+        XCTAssertGreaterThan(w.biggest, 2)
+    }
 }

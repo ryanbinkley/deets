@@ -72,7 +72,7 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showPlanMaker) { FirstLaunchView(includeCheckIns: false) }
         .task {
             // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
-            if !onboarded && (!AppClock.isDemo || AppClock.has("-onboarding")) { showOnboarding = true }
+            if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
         }

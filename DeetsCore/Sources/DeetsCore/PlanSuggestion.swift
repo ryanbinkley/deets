@@ -41,6 +41,9 @@ public enum PlanSuggestion {
     }
 
     static let words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+    /// "one drink", "three drinks", "2.5 drinks"
+    public static func drinks(_ n: Double) -> String { word(n) + (n == 1 ? " drink" : " drinks") }
+
     static func word(_ n: Double) -> String {
         let i = Int(n.rounded())
         return n == n.rounded() && i >= 0 && i < words.count ? words[i] : Format.plain(n)
@@ -61,7 +64,7 @@ public enum PlanSuggestion {
         let weekly = plan.goalTotal.rounded()
         let who = abs(weekly - WHO.weeklyLowRisk) < 0.5 ? ", the WHO’s low-risk level" : ""
         let dry = plan.dryGoal == 1 ? "one dry day" : "\(word(Double(plan.dryGoal))) dry days"
-        let suggest = "We suggest working up to \(dry) a week, keeping any one day to \(word(plan.biggestGoal)) drinks or fewer, and staying under \(word(weekly)) drinks a week\(who)."
+        let suggest = "We suggest working up to \(dry) a week, keeping any one day to \(drinks(plan.biggestGoal)) or fewer, and staying under \(drinks(weekly)) a week\(who)."
         let extra: String
         if plan.gentleOnly {
             extra = "We’ll go gently because you sometimes feel shaky without a drink, and set the next stage together once you’re there."

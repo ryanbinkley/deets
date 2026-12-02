@@ -479,7 +479,7 @@ struct PlanTypeScreen: View {
                     part("More dry days", s.dryGoal > model.now.dryDays
                          ? "Work up to \(s.dryGoal) dry days a week. You have \(model.now.dryDays) now."
                          : "Keep your \(s.dryGoal) dry days a week.", on: Binding(get: { model.wantDry }, set: { model.wantDry = $0 }))
-                    part("Lighter big nights", "No more than \(Format.plain(s.biggestGoal)) drinks on any one day.",
+                    part("Lighter big nights", "No more than \(Format.plain(s.biggestGoal)) \(s.biggestGoal == 1 ? "drink" : "drinks") on any one day.",
                          on: Binding(get: { model.wantBig }, set: { model.wantBig = $0 }))
                     part("Fewer drinks a week", weekDetail(s),
                          on: Binding(get: { model.wantWeek }, set: { model.wantWeek = $0 }))
