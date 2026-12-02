@@ -218,6 +218,19 @@ final class LightDrinkerTests: XCTestCase {
         XCTAssertFalse(r.dryWeekdays.contains(5))
     }
 
+    /// Under two drinks a week, one day: no limit suggested, a small step down, and + can go back up.
+    func testVeryLightDrinker() {
+        let now = TypicalWeek([0, 0, 0, 0, 0, 1.9, 0])
+        var p = PlanSuggestion.steps(now: now, occasions: [], start: Day(year: 2026, month: 12, day: 2), gentle: false)
+        XCTAssertEqual(p.biggestGoal, 1.9, accuracy: 0.001)
+        XCTAssertEqual(p.goalTotal, 1.5, accuracy: 0.01)
+        XCTAssertEqual(PlanSuggestion.text(for: p).suggest, "We suggest holding on to your six dry days a week and staying under 1.5 drinks a week.")
+        p.biggestGoal = 1
+        XCTAssertTrue(p.canRaiseBiggest)
+        p.biggestGoal = 1.9
+        XCTAssertFalse(p.canRaiseBiggest)
+    }
+
     /// Occasions bend the rules only as far as usual: never onto days they don't drink.
     func testOccasionsBendNoFurtherThanUsual() {
         let now = TypicalWeek([0, 0, 0, 0, 0, 4.5, 0])

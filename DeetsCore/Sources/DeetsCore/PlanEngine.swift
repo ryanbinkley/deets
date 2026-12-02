@@ -184,7 +184,8 @@ public struct StagedPlan: Codable, Equatable, Sendable {
     public var canRemoveDryDay: Bool { dryGoal > 0 }
     public var canRaiseBiggest: Bool {
         let left = (0..<7).filter { goalWeek[$0] > 0 }.map { (now.days[$0] == 0 ? now.averageDrinkingDay : now.days[$0]) * scale }.max() ?? 0
-        return biggestGoal + 1 <= now.biggest + 0.001 && biggestGoal < left
+        // Up to today's biggest day (not past it), even when that isn't a whole number.
+        return biggestGoal < now.biggest - 0.05 && biggestGoal < left - 0.05
     }
     public var canLowerBiggest: Bool { biggestGoal > 1 && goalTotal > 0.05 }
     public var canAddWeekly: Bool { goalTotal < now.total - 0.05 && roomLeft > goalTotal + 0.05 }

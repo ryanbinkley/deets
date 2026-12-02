@@ -184,11 +184,13 @@ struct PastDataScreen: View {
     @Environment(\.modelContext) private var context
     @Query private var entries: [Entry]
     @State private var importing = false
-    @State private var fileName = ""
     @State private var addedKeys: [String] = []
     @State private var error: String?
 
+    private static let deetsHistory = "Your Deets history"
+    private var fileName: String { model.historyName }
     private var added: Bool { !fileName.isEmpty }
+    private var removeLabel: String { fileName == PastDataScreen.deetsHistory ? "Go by my answers instead" : "Remove" }
 
     var body: some View {
         FlowScreen {
@@ -211,14 +213,12 @@ struct PastDataScreen: View {
                             .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 14)
-                        if fileName != "Your Deets history" {
-                            Button("Remove", action: remove)
-                                .font(.system(size: 15))
-                                .foregroundStyle(Theme.ink)
-                                .underline()
-                                .frame(minHeight: 44)
-                                .padding(.top, 4)
-                        }
+                        Button(removeLabel, action: remove)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.ink)
+                            .underline()
+                            .frame(minHeight: 44)
+                            .padding(.top, 4)
                     }
                     .padding(16)
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
@@ -257,13 +257,13 @@ struct PastDataScreen: View {
 
     /// Someone making a new plan later already has their history in Deets.
     private func useLoggedHistory() {
-        guard !added, model.history == nil,
+        guard !added, !model.ignoreLoggedHistory, model.history == nil,
               let week = TypicalWeek.fromHistory(entries.totals, today: model.today) else { return }
         model.history = week
-        fileName = "Your Deets history"
+        model.historyName = PastDataScreen.deetsHistory
         let days = entries.map(\.day)
         model.importDetail = "\(Format.whole(Double(entries.count))) drinks logged" + (days.min().map { " since \($0.shortTitle), \(String($0.year))" } ?? "")
-        model.importNote = "We’ll use your last three months to draw your current line: about \(Format.amount(week.total)) drinks a week."
+        model.importNote = "We’ll use your last three months to draw your current line: about \(Format.amount(week.total)) drinks a week. If you haven’t logged everything here, go by your answers instead."
     }
 
     private func add(_ result: Result<URL, Error>) {
@@ -272,7 +272,7 @@ struct PastDataScreen: View {
             let url = try result.get()
             let outcome = try HistoryImport.run(url, existing: entries, context: context)
             addedKeys = outcome.addedKeys
-            fileName = url.lastPathComponent
+            model.historyName = url.lastPathComponent
             model.importDetail = outcome.detail
             let all = (try? context.fetch(FetchDescriptor<Entry>())) ?? entries
             if let week = TypicalWeek.fromHistory(all.totals, today: model.today) {
@@ -293,8 +293,9 @@ struct PastDataScreen: View {
             for e in entries where keys.contains(e.importKey) { context.delete(e) }
             try? context.save()
         }
+        if fileName == PastDataScreen.deetsHistory { model.ignoreLoggedHistory = true }
         addedKeys = []
-        fileName = ""
+        model.historyName = ""
         model.history = nil
         model.importNote = ""
         model.importDetail = ""

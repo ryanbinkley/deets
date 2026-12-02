@@ -22,6 +22,10 @@ final class FirstLaunchModel {
     var showCorrection = false
     /// Their real week from imported history, if they brought some.
     var history: TypicalWeek?
+    /// The file the history came from, or "Your Deets history".
+    var historyName = ""
+    /// They chose to go by their answers rather than what's logged in Deets.
+    var ignoreLoggedHistory = false
     var importNote = ""
     var importDetail = ""
     var safetyYes = false
