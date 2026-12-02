@@ -137,9 +137,11 @@ public enum Pace {
 }
 
 extension Double {
-    /// The next half drink up or down: 1.9 → 2 or 1.5, 2 → 2.5 or 1.5. Never below zero.
+    /// The next half drink up or down from the number as shown (to one decimal): 1.9 → 2 or 1.5,
+    /// 2 → 2.5 or 1.5, and 4.47 (shown as 4.5) → 5 or 4. Never below zero.
     public func nextHalf(up: Bool) -> Double {
-        up ? ((self * 2 + 0.001).rounded(.down) + 1) / 2 : Swift.max(0, ((self * 2 - 0.001).rounded(.up) - 1) / 2)
+        let shown = (self * 10).rounded() / 10
+        return up ? ((shown * 2 + 0.001).rounded(.down) + 1) / 2 : Swift.max(0, ((shown * 2 - 0.001).rounded(.up) - 1) / 2)
     }
 }
 

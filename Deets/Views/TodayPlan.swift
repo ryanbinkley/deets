@@ -54,8 +54,16 @@ struct TodayPlanBlocks: View {
 extension TodayPlanBlocks {
     /// "1 of 2 dry days", or "3 dry days · plan 2" once they've kept more than the plan asks.
     func dryNote(_ t: PlanToday) -> String {
+        // The plan's dry days for a week, also in a first week that started partway through.
         let goal: Int
-        if case .steps = plan, let p = t.tracker.progress { goal = p.dryDays } else { goal = t.dryPlanned }
+        switch plan {
+        case .steps:
+            goal = t.tracker.progress?.dryDays ?? t.dryPlanned
+        case .steady(let s):
+            goal = s.dryDays
+        case .rules(let r):
+            goal = (0..<7).filter { r.ruleSaysDry(today.adding(days: $0 - 6)) }.count
+        }
         let kept = t.dryKept
         if kept <= goal { return "\(kept) of \(goal) dry day\(goal == 1 ? "" : "s")" }
         return "\(kept) dry day\(kept == 1 ? "" : "s") · plan \(goal)"

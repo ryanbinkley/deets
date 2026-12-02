@@ -74,6 +74,8 @@ final class PlanEngineTests: XCTestCase {
         XCTAssertEqual(2.0.nextHalf(up: false), 1.5)
         XCTAssertEqual(0.5.nextHalf(up: false), 0)
         XCTAssertEqual(0.0.nextHalf(up: false), 0)
+        XCTAssertEqual(4.47.nextHalf(up: true), 5)    // shown as 4.5, so the next half up is 5
+        XCTAssertEqual(4.47.nextHalf(up: false), 4)
 
         // Drinks a week can go above today, until dry days and the limit leave no room.
         var p = moderatePlan()
