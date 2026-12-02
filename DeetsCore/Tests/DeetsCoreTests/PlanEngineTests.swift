@@ -104,19 +104,19 @@ final class PlanEngineTests: XCTestCase {
 
     func testRulesYear() {
         let t = moderateRules().yearTotals
-        XCTAssertEqual(t.plan, 516, accuracy: 1.5)
+        XCTAssertEqual(t.plan, 500.6, accuracy: 1.5)
         XCTAssertEqual(t.pace, 760, accuracy: 1.5)
-        XCTAssertEqual(t.dryDays, 171)
+        XCTAssertEqual(t.dryDays, 175)
         XCTAssertEqual(t.dryNow, 52)
     }
 
     func testRulesAreFullyAdjustable() {
         var r = moderateRules()
         r.dryWeekdays = [2]           // Sunday unticked: it becomes a drinking day
-        XCTAssertEqual(r.yearTotals.dryDays, 138)
-        XCTAssertEqual(r.yearTotals.plan, 592, accuracy: 1.5)
+        XCTAssertEqual(r.yearTotals.dryDays, 139)
+        XCTAssertEqual(r.yearTotals.plan, 588.5, accuracy: 1.5)
         r.dryWeekdays = [0, 1, 2, 3, 4]
-        XCTAssertEqual(r.yearTotals.dryDays, 271)
+        XCTAssertEqual(r.yearTotals.dryDays, 272)
     }
 
     func testFirstFullWeek() {
@@ -216,6 +216,18 @@ final class LightDrinkerTests: XCTestCase {
         let r = PlanSuggestion.rules(now: now, occasions: [], start: start)
         XCTAssertEqual(r.dryWeekdays.count, 6)
         XCTAssertFalse(r.dryWeekdays.contains(5))
+    }
+
+    /// Occasions bend the rules only as far as usual: never onto days they don't drink.
+    func testOccasionsBendNoFurtherThanUsual() {
+        let now = TypicalWeek([0, 0, 0, 0, 0, 4.5, 0])
+        let xmas = Occasion(name: "Christmas week", from: Day(year: 2026, month: 12, day: 20), to: Day(year: 2027, month: 1, day: 1), multiplier: 1.7)
+        let r = RulesPlan(start: Day(year: 2026, month: 12, day: 1), now: now, occasions: [xmas],
+                          dryWeekdays: [0, 1, 2, 3, 4, 6], dryWeeksPerMonth: 1, dryMonths: [1])
+        let t = r.yearTotals
+        XCTAssertLessThan(t.plan, t.pace)
+        XCTAssertEqual(r.allowance(on: Day(year: 2026, month: 12, day: 21)), 0)   // a Monday in Christmas week
+        XCTAssertEqual(r.allowance(on: Day(year: 2026, month: 12, day: 26))!, 4.5 * 1.7, accuracy: 0.001)   // its Saturday
     }
 }
 

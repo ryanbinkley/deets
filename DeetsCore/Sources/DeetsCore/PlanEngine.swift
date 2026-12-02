@@ -396,18 +396,25 @@ public struct RulesPlan: Codable, Equatable, Sendable {
         return false
     }
 
-    public func isPlannedDry(on day: Day) -> Bool {
-        guard day >= start else { return false }
-        if occasionsBend && occasions.contains(where: { $0.contains(day) }) { return false }
-        return ruleSaysDry(day)
+    /// Whether a special occasion bends the rules on `day`: only on days they'd drink on anyway.
+    func isBent(_ day: Day) -> Bool {
+        occasionsBend && now.days[day.mondayIndex] > 0 && occasions.contains(where: { $0.contains(day) })
     }
 
+    public func isPlannedDry(on day: Day) -> Bool {
+        guard day >= start else { return false }
+        return ruleSaysDry(day) && !isBent(day)
+    }
+
+    /// What the rules allow on a day. A day an occasion bends is as usual for that occasion, never
+    /// more; a day the rules leave open that they don't drink on today counts as an average drinking day.
     public func allowance(on day: Day) -> Double? {
         guard day >= start else { return nil }
         if isPlannedDry(on: day) { return 0 }
-        let base = now.days[day.mondayIndex] == 0 ? now.averageDrinkingDay : now.days[day.mondayIndex]
-        let usual = base * Occasion.multiplier(on: day, in: occasions)
-        return dailyLimit.map { min(usual, $0) } ?? usual
+        let m = Occasion.multiplier(on: day, in: occasions)
+        let wd = day.mondayIndex
+        let amount = ruleSaysDry(day) ? now.days[wd] * m : (now.days[wd] == 0 ? now.averageDrinkingDay : now.days[wd]) * m
+        return dailyLimit.map { min(amount, $0) } ?? amount
     }
 
     public func usual(on day: Day) -> Double {
