@@ -91,8 +91,8 @@ final class PlanEngineTests: XCTestCase {
         let sunday = Day(year: 2026, month: 12, day: 6)
         XCTAssertEqual(sunday.mondayIndex, 6)
         XCTAssertTrue(p.isPlannedDry(on: sunday))
-        // Christmas week keeps its bump (occasions as usual by default).
-        let xmas = Day(year: 2026, month: 12, day: 23)
+        // Christmas week keeps its bump (occasions as usual by default). Christmas Day is a Friday.
+        let xmas = Day(year: 2026, month: 12, day: 25)
         XCTAssertGreaterThan(p.allowance(on: xmas)!, p.allowance(on: xmas.adding(days: -14))!)
     }
 
@@ -237,5 +237,19 @@ final class PlanTrackerTests: XCTestCase {
         let t = PlanTracker(plan: .rules(r), totals: DayTotals([]), today: Day(year: 2026, month: 12, day: 20))
         XCTAssertTrue(t.isPlannedDry(on: Day(year: 2026, month: 12, day: 2)))
         XCTAssertNil(t.progress)
+    }
+}
+
+final class TypicalWeekTests: XCTestCase {
+    func testFromHistory() {
+        let today = Day(year: 2026, month: 12, day: 1)
+        // Two drinks every Friday for ten weeks.
+        var pairs: [(Day, Double)] = []
+        var d = today.adding(days: -70)
+        while d < today { if d.mondayIndex == 4 { pairs.append((d, 2)) }; d = d.adding(days: 1) }
+        let w = TypicalWeek.fromHistory(DayTotals(pairs), today: today)!
+        XCTAssertEqual(w.days[4], 2, accuracy: 0.001)
+        XCTAssertEqual(w.total, 2, accuracy: 0.001)
+        XCTAssertNil(TypicalWeek.fromHistory(DayTotals([(today.adding(days: -3), 1.0)]), today: today))
     }
 }

@@ -28,6 +28,20 @@ public struct TypicalWeek: Codable, Equatable, Sendable {
         return n == 0 ? 0 : total / Double(n)
     }
 
+    /// Their real average week from logged history: the last 13 weeks before `today`, by weekday.
+    /// Nil when the history doesn't reach back at least four weeks.
+    public static func fromHistory(_ totals: DayTotals, today: Day, days: Int = 91) -> TypicalWeek? {
+        guard let first = totals.firstDay, first.days(to: today) >= 28 else { return nil }
+        let span = min(days, first.days(to: today))
+        var sums = Array(repeating: 0.0, count: 7), counts = Array(repeating: 0, count: 7)
+        for i in 1...span {
+            let d = today.adding(days: -i)
+            sums[d.mondayIndex] += totals[d]
+            counts[d.mondayIndex] += 1
+        }
+        return TypicalWeek((0..<7).map { counts[$0] == 0 ? 0 : sums[$0] / Double(counts[$0]) })
+    }
+
     /// A week spread from a weekly total: Friday and Saturday carry a little more, Sunday is dry.
     public static func spread(weekly: Double) -> TypicalWeek {
         let weights: [Double] = [1, 1, 1, 1, 1.4, 1.4, 0]

@@ -17,20 +17,26 @@ public enum PlanSuggestion {
     }
 
     public static func steps(profile: DrinkingProfile, start: Day, gentle: Bool) -> StagedPlan {
-        let now = profile.week
+        steps(now: profile.week, occasions: profile.occasions, start: start, gentle: gentle)
+    }
+
+    public static func rules(profile: DrinkingProfile, start: Day) -> RulesPlan {
+        rules(now: profile.week, occasions: profile.occasions, start: start)
+    }
+
+    public static func steps(now: TypicalWeek, occasions: [Occasion], start: Day, gentle: Bool) -> StagedPlan {
         let dry = min(4, max(2, now.dryDays + 1))
         let big = gentle ? max(5, (now.biggest * 0.6).rounded(.down)) : min(5, max(3, (now.biggest * 0.7).rounded(.down)))
-        return StagedPlan(start: start, now: now, occasions: profile.occasions, dryGoal: dry,
+        return StagedPlan(start: start, now: now, occasions: occasions, dryGoal: dry,
                           biggestGoal: min(big, max(1, now.biggest.rounded(.down))), weeklyGoal: weeklyGoal(for: now),
                           gentleOnly: gentle)
     }
 
-    public static func rules(profile: DrinkingProfile, start: Day) -> RulesPlan {
-        let now = profile.week
+    public static func rules(now: TypicalWeek, occasions: [Occasion], start: Day) -> RulesPlan {
         var dry = Set((0..<7).filter { now.days[$0] == 0 })
         for i in StagedPlan.midweekFirst where dry.count < 2 { dry.insert(i) }
         if dry.count == (0..<7).filter({ now.days[$0] == 0 }).count { dry.insert(StagedPlan.midweekFirst.first { !dry.contains($0) } ?? 2) }
-        return RulesPlan(start: start, now: now, occasions: profile.occasions, dryWeekdays: dry, dryWeeksPerMonth: 1,
+        return RulesPlan(start: start, now: now, occasions: occasions, dryWeekdays: dry, dryWeeksPerMonth: 1,
                          dryMonths: [1], occasionsBend: true)
     }
 
