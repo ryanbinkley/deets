@@ -4,10 +4,10 @@ import DeetsCore
 
 enum FirstLaunchStep: Hashable {
     case drink, ask(Int), heard, pastData, safety, safetyInfo, approach
-    case planType, planSummary, planAdjust, rulesSummary, rulesAdjust, checkIns
+    case planType, planSummary, planAdjust, rulesSummary, rulesAdjust, steadyAdjust, checkIns
 }
 
-enum PlanApproach { case steps, rules }
+enum PlanApproach { case steps, rules, steady }
 
 /// Everything the first launch collects, and where it goes next. Screens read and write it.
 @Observable @MainActor
@@ -36,6 +36,7 @@ final class FirstLaunchModel {
     var wantOccasions = true
     var staged: StagedPlan?
     var rules: RulesPlan?
+    var steady: SteadyPlan?
     var rulesChange = ""
     var customRule = ""
     var ruleNote = ""
@@ -71,7 +72,7 @@ final class FirstLaunchModel {
         case .safety, .safetyInfo: position = 12
         case .approach: position = 13
         case .planType, .rulesSummary: position = 14
-        case .planSummary, .rulesAdjust: position = 15
+        case .planSummary, .rulesAdjust, .steadyAdjust: position = 15
         case .planAdjust: position = 16
         case .checkIns: position = 17
         }
@@ -114,6 +115,10 @@ final class FirstLaunchModel {
         if !wantWeek { p.scale = p.scaleFor(weeklyTotal: now.total) }
         if !wantOccasions { p.occasionKeep = 0 }
         staged = p
+    }
+
+    func buildSteady() {
+        steady = SteadyPlan(start: today, guess: now, occasions: occasions)
     }
 
     func buildRules() {

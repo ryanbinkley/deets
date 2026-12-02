@@ -6,7 +6,7 @@ import DeetsCore
 /// The plan itself is stored as JSON so it can grow without schema changes; it syncs through iCloud.
 @Model
 final class PlanRecord {
-    /// "steps" or "rules".
+    /// "steps", "rules" or "steady".
     var kindRaw: String = "steps"
     var planData: Data = Data()
     /// "You want to sleep better…", shown back to them on Today and in check-ins.
@@ -16,7 +16,7 @@ final class PlanRecord {
 
     init(plan: DrinkingPlan, want: String, answers: Answers) {
         self.planData = (try? JSONEncoder().encode(plan)) ?? Data()
-        if case .rules = plan { self.kindRaw = "rules" } else { self.kindRaw = "steps" }
+        self.kindRaw = PlanRecord.kind(of: plan)
         self.want = want
         self.answersData = (try? JSONEncoder().encode(answers)) ?? Data()
         self.createdAt = .now
@@ -27,7 +27,15 @@ final class PlanRecord {
 
     func set(_ plan: DrinkingPlan) {
         planData = (try? JSONEncoder().encode(plan)) ?? Data()
-        if case .rules = plan { kindRaw = "rules" } else { kindRaw = "steps" }
+        kindRaw = PlanRecord.kind(of: plan)
+    }
+
+    static func kind(of plan: DrinkingPlan) -> String {
+        switch plan {
+        case .steps: return "steps"
+        case .rules: return "rules"
+        case .steady: return "steady"
+        }
     }
 }
 
@@ -53,6 +61,7 @@ extension DrinkingPlan {
         switch self {
         case .steps: return "Step by step"
         case .rules: return "Clear rules"
+        case .steady: return "Keep it steady"
         }
     }
 }

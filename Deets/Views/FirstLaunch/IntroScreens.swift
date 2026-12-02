@@ -378,22 +378,28 @@ struct ApproachScreen: View {
     var body: some View {
         FlowScreen {
             VStack(alignment: .leading, spacing: 0) {
-                ScreenTitle(label: "Your plan", title: "How would you like to change?",
-                            detail: "Both work. Pick the one that sounds more like you; you can switch any time.")
+                ScreenTitle(label: "Your plan", title: "What would you like to do?",
+                            detail: "Pick the one that sounds most like you; you can switch any time.")
                 VStack(spacing: 12) {
                     option(.steps, title: "Step by step", badge: "Suggested",
                            text: "Small changes over a few months. The plan eases you down to where you want to be.")
                     option(.rules, title: "Clear rules", badge: nil,
                            text: "A few lines you live by, like two dry days a week or a dry January. Easy to remember, nothing to work out.")
+                    option(.steady, title: "Keep it steady", badge: nil,
+                           text: "Stay about where you are, without drifting higher. One line: your usual week.")
                 }
                 .padding(.top, 24)
             }
         } buttons: {
             PrimaryButton(title: "Next") {
-                if model.approach == .rules {
+                switch model.approach {
+                case .rules:
                     model.buildRules()
                     model.go(.rulesSummary)
-                } else {
+                case .steady:
+                    model.buildSteady()
+                    model.go(.steadyAdjust)
+                case .steps:
                     model.go(.planType)
                 }
             }
@@ -454,6 +460,11 @@ struct ApproachPicture: View {
                         ctx.fill(Path(ellipseIn: r), with: .color(Theme.accent))
                     }
                 }
+            case .steady:
+                var p = Path()
+                p.move(to: CGPoint(x: 2 * s, y: 20 * s))
+                p.addLine(to: CGPoint(x: 62 * s, y: 20 * s))
+                ctx.stroke(p, with: .color(Theme.ink), style: Theme.planStroke)
             }
         }
         .accessibilityHidden(true)

@@ -46,6 +46,7 @@ struct FirstLaunchView: View {
             model.go(.rulesAdjust)
         })
         case .rulesAdjust: RulesAdjustScreen(model: model, onStart: finish)
+        case .steadyAdjust: SteadyAdjustScreen(model: model, onStart: finish)
         case .checkIns: CheckInSetupScreen(onDone: { onboarded = true; dismiss() })
         }
     }
@@ -55,6 +56,7 @@ struct FirstLaunchView: View {
         let plan: DrinkingPlan?
         switch model.step {
         case .rulesAdjust: plan = model.rules.map { .rules($0) }
+        case .steadyAdjust: plan = model.steady.map { .steady($0) }
         default: plan = model.staged.map { .steps($0) }
         }
         if let plan {

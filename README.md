@@ -6,7 +6,8 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
 - **First launch**: a few questions answered in your own words, read on the phone by Apple
   Intelligence (or a simpler built-in reader) into a typical week you can check and nudge. Then a
   plan: **step by step** (more dry days, a lighter biggest day, fewer drinks a week, each at its own
-  pace) or **clear rules** (dry days, dry weeks, dry months, a daily limit, and rules in your own words).
+  pace), **clear rules** (dry days, dry weeks, dry months, a daily limit, and rules in your own words),
+  or **keep it steady** (your usual week as one line, so drifting higher shows).
 - **Today**: on a plan, the last 7 days and the time since the start against it, the current step or
   your rules, and what you said you want. Without one, the last 7 days, last 30 days and year to date.
 - **Log a drink**: The Usual (your three most-logged drinks, one tap each) or any beer, wine,

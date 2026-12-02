@@ -33,6 +33,7 @@ struct TodayPlanBlocks: View {
             switch plan {
             case .steps(let p): StepBlock(plan: p, today: t, now: today)
             case .rules(let r): RulesBlock(rules: r, today: today, checks: checks)
+            case .steady(let p): SteadyBlock(plan: p, today: t, now: today)
             }
             Spacer(minLength: 16)
             PeriodBlock(title: "Since \(plan.start.shortTitle)", note: t.sinceNote, window: t.sinceStart, numberSize: 44) {
@@ -119,30 +120,52 @@ struct Staircase: View {
     let now: Day
 
     var body: some View {
+        let tracker = today.tracker
+        let weeks = max(plan.totalWeeks + tracker.weeksHeld, today.weeks.count + 1)
+        let planned = (0..<weeks).map { cw in plan.week(at: tracker.planWeek(calendarWeek: cw)).reduce(0, +) }
+        WeeksChart(planned: planned, actual: today.weeks.map(\.amount), floor: plan.now.total,
+                   currentWeek: Double(plan.start.days(to: now)) / 7, label: label)
+    }
+
+    private var label: String {
+        let steps = plan.steps
+        guard let first = steps.first, let last = steps.last else { return "Your plan" }
+        return "Plan steps from \(Format.amount(first.weekly)) down to \(Format.amount(last.weekly)) a week."
+    }
+}
+
+/// Weekly amounts: the plan as a dashed line in ink (a staircase when it steps down), each finished
+/// week as a short orange mark, and a ring for this week.
+struct WeeksChart: View {
+    let planned: [Double]
+    let actual: [Double]
+    /// The y axis reaches at least this high.
+    let floor: Double
+    let currentWeek: Double
+    let label: String
+
+    var body: some View {
         Canvas { ctx, size in
-            let tracker = today.tracker
-            let weeks = max(plan.totalWeeks + tracker.weeksHeld, today.weeks.count + 1)
-            let planned = (0..<weeks).map { cw in plan.week(at: tracker.planWeek(calendarWeek: cw)).reduce(0, +) }
-            let top = max(plan.now.total, planned.max() ?? 0, today.weeks.map(\.amount).max() ?? 0) * 1.05
+            let weeks = max(1, planned.count)
+            let top = max(floor, planned.max() ?? 0, actual.max() ?? 0) * 1.05
             let b = size.height - 4, h = size.height - 8
             let x = { (w: Double) in 5 + CGFloat(w / Double(weeks)) * (size.width - 10) }
             let y = { (v: Double) in b - CGFloat(v / max(top, 0.1)) * h }
-            var stairs = Path()
+            var line = Path()
             for (w, v) in planned.enumerated() {
-                if w == 0 { stairs.move(to: CGPoint(x: 0, y: y(v))) } else { stairs.addLine(to: CGPoint(x: x(Double(w)), y: y(v))) }
-                stairs.addLine(to: CGPoint(x: x(Double(w + 1)), y: y(v)))
+                if w == 0 { line.move(to: CGPoint(x: 0, y: y(v))) } else { line.addLine(to: CGPoint(x: x(Double(w)), y: y(v))) }
+                line.addLine(to: CGPoint(x: x(Double(w + 1)), y: y(v)))
             }
-            ctx.stroke(stairs, with: .color(Theme.ink), style: Theme.planStroke)
-            for (w, wk) in today.weeks.enumerated() {
+            ctx.stroke(line, with: .color(Theme.ink), style: Theme.planStroke)
+            for (w, amount) in actual.enumerated() {
                 var mark = Path()
-                mark.move(to: CGPoint(x: x(Double(w) + 0.1), y: y(wk.amount)))
-                mark.addLine(to: CGPoint(x: x(Double(w) + 0.9), y: y(wk.amount)))
+                mark.move(to: CGPoint(x: x(Double(w) + 0.1), y: y(amount)))
+                mark.addLine(to: CGPoint(x: x(Double(w) + 0.9), y: y(amount)))
                 ctx.stroke(mark, with: .color(Theme.accent), style: StrokeStyle(lineWidth: 2, lineCap: .round))
             }
-            let cw = Double(plan.start.days(to: now)) / 7
-            if cw >= 0, cw < Double(weeks) {
-                let v = planned[min(planned.count - 1, Int(cw))]
-                let r = CGRect(x: x(cw) - 4, y: y(v) - 4, width: 8, height: 8)
+            if currentWeek >= 0, currentWeek < Double(weeks), !planned.isEmpty {
+                let v = planned[min(planned.count - 1, Int(currentWeek))]
+                let r = CGRect(x: x(currentWeek) - 4, y: y(v) - 4, width: 8, height: 8)
                 ctx.fill(Path(ellipseIn: r), with: .color(Theme.paper))
                 ctx.stroke(Path(ellipseIn: r), with: .color(Theme.ink), lineWidth: 1.5)
             }
@@ -150,11 +173,53 @@ struct Staircase: View {
         .accessibilityElement()
         .accessibilityLabel(label)
     }
+}
 
-    private var label: String {
-        let steps = plan.steps
-        guard let first = steps.first, let last = steps.last else { return "Your plan" }
-        return "Plan steps from \(Format.amount(first.weekly)) down to \(Format.amount(last.weekly)) a week."
+/// "Your usual · Keeping it steady": the usual week, each finished week against it, and how last week went.
+struct SteadyBlock: View {
+    let plan: SteadyPlan
+    let today: PlanToday
+    let now: Day
+
+    var body: some View {
+        let weeks = max(12, today.weeks.count + 4)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel("Your usual")
+                Spacer()
+                Text("Keeping it steady").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(Format.amount(plan.weekly))
+                    .font(.system(size: 44, weight: .ultraLight))
+                    .tracking(-1.8)
+                Text("a week · \(plan.dryDays) dry day\(plan.dryDays == 1 ? "" : "s")")
+                    .font(.system(size: 15, weight: .light))
+                    .foregroundStyle(Theme.muted)
+            }
+            .padding(.top, 6)
+            .accessibilityElement(children: .combine)
+            // The line includes special occasions, week by week.
+            WeeksChart(planned: (0..<weeks).map { w in today.weeks.indices.contains(w) ? today.weeks[w].plan : plan.weekly },
+                       actual: today.weeks.map(\.amount), floor: plan.weekly,
+                       currentWeek: Double(plan.start.days(to: now)) / 7,
+                       label: "Your usual week, \(Format.amount(plan.weekly)) drinks, with each finished week against it.")
+                .frame(height: 56)
+                .padding(.top, 8)
+            Text(caption)
+                .font(.system(size: 13, weight: .light))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
+    }
+
+    private var caption: String {
+        guard let last = today.weeks.last else { return "Each week we’ll show how you did against your usual." }
+        if Format.isOver(last.amount, plan: last.plan) {
+            return "Last week was \(Format.amount(last.amount - last.plan)) over your usual."
+        }
+        return "Last week was at or under your usual. Steady."
     }
 }
 
