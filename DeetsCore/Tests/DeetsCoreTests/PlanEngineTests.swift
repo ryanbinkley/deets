@@ -203,3 +203,39 @@ final class PlanEngineTests: XCTestCase {
         XCTAssertEqual(PlanSuggestion.text(for: r).suggest, "Two dry days every week, one dry week every month, and a dry January.")
     }
 }
+
+/// The plan waits when a week goes over.
+final class PlanTrackerTests: XCTestCase {
+    func plan() -> StagedPlan {
+        StagedPlan(start: Day(year: 2026, month: 12, day: 7), now: TypicalWeek([2, 2, 2, 2, 3, 3, 0]), dryGoal: 1, biggestGoal: 3, weeklyGoal: 8)
+    }
+
+    func testOnPlanWeeksMoveOn() {
+        let p = plan()
+        // Log exactly what the plan allows for three weeks.
+        var pairs: [(Day, Double)] = []
+        for i in 0..<21 { let d = p.start.adding(days: i); pairs.append((d, p.allowance(on: d)!)) }
+        let t = PlanTracker(plan: .steps(p), totals: DayTotals(pairs), today: p.start.adding(days: 21))
+        XCTAssertEqual(t.planWeeks, [0, 1, 2, 3])
+        XCTAssertEqual(t.weeksHeld, 0)
+    }
+
+    func testAWeekOverHoldsThePlan() {
+        let p = plan()
+        var pairs: [(Day, Double)] = []
+        for i in 0..<14 { let d = p.start.adding(days: i); pairs.append((d, p.allowance(on: d)! + (i < 7 ? 1 : 0))) }
+        let t = PlanTracker(plan: .steps(p), totals: DayTotals(pairs), today: p.start.adding(days: 14))
+        XCTAssertEqual(t.planWeeks, [0, 0, 1])
+        XCTAssertEqual(t.weeksHeld, 1)
+        XCTAssertEqual(t.planWeek(calendarWeek: 5), 4)
+        XCTAssertNotNil(t.progress)
+        XCTAssertEqual(t.progress?.of, p.steps.count)
+    }
+
+    func testRulesPlansDontMove() {
+        let r = RulesPlan(start: Day(year: 2026, month: 12, day: 1), now: TypicalWeek([2, 2, 2, 2, 3, 3, 0]), dryWeekdays: [2], dryWeeksPerMonth: 0, dryMonths: [])
+        let t = PlanTracker(plan: .rules(r), totals: DayTotals([]), today: Day(year: 2026, month: 12, day: 20))
+        XCTAssertTrue(t.isPlannedDry(on: Day(year: 2026, month: 12, day: 2)))
+        XCTAssertNil(t.progress)
+    }
+}

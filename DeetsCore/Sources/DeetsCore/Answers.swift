@@ -73,10 +73,12 @@ public struct DrinkingProfile: Codable, Equatable, Sendable {
     /// Standard drinks a week from bigger nights, averaged over a month.
     public var biggerNightsWeekly: Double { biggerNightsPerMonth * biggerNightExtra * 12 / 52 }
 
-    /// The typical week in standard drinks; bigger nights are averaged onto the biggest day.
+    /// The typical week in standard drinks; bigger nights are averaged onto Saturday (or Friday, or
+    /// whichever day they drink most) so the week adds up to what they really drink.
     public var week: TypicalWeek {
         var sd = days.map(\.standardDrinks)
-        if biggerNightsWeekly > 0, let i = sd.indices.max(by: { sd[$0] < sd[$1] }), sd[i] > 0 {
+        if biggerNightsWeekly > 0 {
+            let i = [5, 4].first { sd[$0] > 0 } ?? sd.indices.max { sd[$0] < sd[$1] } ?? 5
             sd[i] += biggerNightsWeekly
         }
         return TypicalWeek(sd)
