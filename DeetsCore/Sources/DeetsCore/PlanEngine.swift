@@ -46,7 +46,8 @@ public struct TypicalWeek: Codable, Equatable, Sendable {
             counts[d.mondayIndex] += 1
             if totals[d] > 0 { drank[d.mondayIndex] += 1 }
         }
-        let weekly = sums.reduce(0, +) / (Double(span) / 7)
+        // Each weekday's average, added up: right even when the history isn't a whole number of weeks.
+        let weekly = (0..<7).reduce(0.0) { $0 + (counts[$1] == 0 ? 0 : sums[$1] / Double(counts[$1])) }
         guard weekly > 0 else { return TypicalWeek(Array(repeating: 0, count: 7)) }
         var shape = (0..<7).map { i -> Double in
             counts[i] > 0 && Double(drank[i]) / Double(counts[i]) >= 1.0 / 3 ? sums[i] / Double(drank[i]) : 0
