@@ -67,6 +67,33 @@ final class PlanEngineTests: XCTestCase {
         XCTAssertFalse(moderatePlan().canRaiseBiggest && moderatePlan().biggestGoal >= moderateWeek.biggest)
     }
 
+    func testHalfStepsAndNoFixedLimits() {
+        XCTAssertEqual(1.9.nextHalf(up: true), 2)
+        XCTAssertEqual(1.9.nextHalf(up: false), 1.5)
+        XCTAssertEqual(2.0.nextHalf(up: true), 2.5)
+        XCTAssertEqual(2.0.nextHalf(up: false), 1.5)
+        XCTAssertEqual(0.5.nextHalf(up: false), 0)
+        XCTAssertEqual(0.0.nextHalf(up: false), 0)
+
+        // Drinks a week can go above today, until dry days and the limit leave no room.
+        var p = moderatePlan()
+        p.stepWeekly(up: true)
+        XCTAssertEqual(p.goalTotal, 10.5, accuracy: 0.01)
+        for _ in 0..<12 { p.stepWeekly(up: true) }
+        XCTAssertGreaterThan(p.goalTotal, p.now.total)
+        XCTAssertFalse(p.canAddWeekly)
+        XCTAssertNotNil(p.limitNote)
+
+        // The biggest day can go above today too, and a looser limit never inflates the week
+        // past what the days themselves hold.
+        var q = moderatePlan()
+        q.biggestGoal = 1
+        q.scale = q.scaleFor(weeklyTotal: 20)
+        q.biggestGoal = 30
+        XCTAssertTrue(q.canRaiseBiggest)
+        XCTAssertLessThan(q.goalTotal, q.now.total)
+    }
+
     func testGentlePlansStayAMonthPerStage() {
         let now = TypicalWeek([2 * B, 2 * B, 2 * B, 2 * B, 3 * B, 4 * B + 2 * BO, 3 * B])
         var p = StagedPlan(start: Day(year: 2026, month: 4, day: 1), now: now, dryGoal: 2, biggestGoal: 5, weeklyGoal: 17, gentleOnly: true)
@@ -228,7 +255,7 @@ final class LightDrinkerTests: XCTestCase {
         p.biggestGoal = 1
         XCTAssertTrue(p.canRaiseBiggest)
         p.biggestGoal = 1.9
-        XCTAssertFalse(p.canRaiseBiggest)
+        XCTAssertTrue(p.canRaiseBiggest)   // no fixed limits
     }
 
     /// Occasions bend the rules only as far as usual: never onto days they don't drink.

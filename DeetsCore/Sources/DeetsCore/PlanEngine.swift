@@ -104,6 +104,13 @@ public enum Pace {
     public static let gentleMinimumIndex = 3
 }
 
+extension Double {
+    /// The next half drink up or down: 1.9 → 2 or 1.5, 2 → 2.5 or 1.5. Never below zero.
+    public func nextHalf(up: Bool) -> Double {
+        up ? ((self * 2 + 0.001).rounded(.down) + 1) / 2 : Swift.max(0, ((self * 2 - 0.001).rounded(.up) - 1) / 2)
+    }
+}
+
 // MARK: - Step by step
 
 /// One change at a time: dry days first, then the biggest day, then the weekly amount.
@@ -136,7 +143,7 @@ public struct StagedPlan: Codable, Equatable, Sendable {
         self.now = now
         self.occasions = occasions
         self.dryGoal = min(7, max(0, dryGoal))
-        self.biggestGoal = max(1, min(biggestGoal, max(1, now.biggest)))
+        self.biggestGoal = max(0, biggestGoal)
         self.paces = paces
         self.occasionKeep = min(1, max(0, occasionKeep))
         self.gentleOnly = gentleOnly
@@ -166,38 +173,42 @@ public struct StagedPlan: Codable, Equatable, Sendable {
     public var roomLeft: Double { week(dryDays: dryGoal, cap: biggestGoal, scale: StagedPlan.maxScale).reduce(0, +) }
 
     /// The scale that gives a weekly total (halving the interval; the total only grows with scale).
+    /// When the dry days and limit can't hold that much, the smallest scale that fills the room, so a
+    /// looser limit later gives back only the drinks it was holding back.
     public func scaleFor(weeklyTotal target: Double, dryDays: Int? = nil, cap: Double? = nil) -> Double {
         let d = dryDays ?? dryGoal, c = cap ?? biggestGoal
         let total = { (s: Double) in self.week(dryDays: d, cap: c, scale: s).reduce(0, +) }
-        if total(StagedPlan.maxScale) <= target { return StagedPlan.maxScale }
+        let goal = min(target, total(StagedPlan.maxScale) - 1e-9)
         var lo = 0.0, hi = StagedPlan.maxScale
         for _ in 0..<60 {
             let mid = (lo + hi) / 2
-            if total(mid) < target { lo = mid } else { hi = mid }
+            if total(mid) < goal { lo = mid } else { hi = mid }
         }
-        return (lo + hi) / 2
+        return hi
     }
 
     // MARK: Goal buttons
 
     public var canAddDryDay: Bool { dryGoal < 7 }
     public var canRemoveDryDay: Bool { dryGoal > 0 }
-    public var canRaiseBiggest: Bool {
-        let left = (0..<7).filter { goalWeek[$0] > 0 }.map { (now.days[$0] == 0 ? now.averageDrinkingDay : now.days[$0]) * scale }.max() ?? 0
-        // Up to today's biggest day (not past it), even when that isn't a whole number.
-        return biggestGoal < now.biggest - 0.05 && biggestGoal < left - 0.05
-    }
-    public var canLowerBiggest: Bool { biggestGoal > 1 && goalTotal > 0.05 }
-    public var canAddWeekly: Bool { goalTotal < now.total - 0.05 && roomLeft > goalTotal + 0.05 }
+    /// No fixed limits: the biggest day and the weekly amount can go above today, in half drinks.
+    /// Only the weekly + stops, when dry days and the limit leave no more room (with a note saying so).
+    public var canRaiseBiggest: Bool { true }
+    public var canLowerBiggest: Bool { biggestGoal > 0 }
+    public var canAddWeekly: Bool { roomLeft > goalTotal + 0.05 }
     public var canRemoveWeekly: Bool { goalTotal > 0.05 }
 
     public mutating func addWeekly(_ delta: Double) {
-        scale = scaleFor(weeklyTotal: max(0, min(now.total, goalTotal + delta)))
+        scale = scaleFor(weeklyTotal: max(0, goalTotal + delta))
     }
+
+    /// Half a drink up or down, onto the half-drink grid (13.9 → 13.5 or 14).
+    public mutating func stepBiggest(up: Bool) { biggestGoal = biggestGoal.nextHalf(up: up) }
+    public mutating func stepWeekly(up: Bool) { scale = scaleFor(weeklyTotal: goalTotal.nextHalf(up: up)) }
 
     /// A note when dry days and the limit cap the weekly amount, so the + button isn't a mystery.
     public var limitNote: String? {
-        guard goalTotal < now.total - 0.05, roomLeft <= goalTotal + 0.05 else { return nil }
+        guard roomLeft <= goalTotal + 0.05 else { return nil }
         let days = dryGoal == 1 ? "1 dry day" : "\(dryGoal) dry days"
         return "With \(days) and no day over \(Format.plain(biggestGoal)), a week can’t go above \(Format.amount(roomLeft)). For more room, raise the biggest day or take away a dry day."
     }

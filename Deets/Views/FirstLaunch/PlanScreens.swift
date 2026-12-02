@@ -138,14 +138,13 @@ struct PlanAdjustScreen: View {
             goalCard(plan, stage: stages[1], index: 1, order: "Then", title: "Biggest day",
                      now: Format.plain(rounded(plan.now.biggest)), goal: Format.plain(plan.biggestGoal),
                      canLess: plan.canLowerBiggest, canMore: plan.canRaiseBiggest,
-                     less: { update { $0.biggestGoal = max(1, $0.biggestGoal - 1) } },
-                     more: { update { $0.biggestGoal = min($0.now.biggest, $0.biggestGoal + 1) } },
-                     lessLabel: "Lower the biggest-day limit by one", moreLabel: "Raise the biggest-day limit by one")
+                     less: { update { $0.stepBiggest(up: false) } }, more: { update { $0.stepBiggest(up: true) } },
+                     lessLabel: "Lower the biggest-day limit by half a drink", moreLabel: "Raise the biggest-day limit by half a drink")
             goalCard(plan, stage: stages[2], index: 2, order: "Last", title: "Drinks a week",
                      now: Format.amount(plan.now.total), goal: Format.amount(plan.goalTotal),
                      canLess: plan.canRemoveWeekly, canMore: plan.canAddWeekly,
-                     less: { update { $0.addWeekly(-1) } }, more: { update { $0.addWeekly(1) } },
-                     lessLabel: "One drink less a week", moreLabel: "One drink more a week")
+                     less: { update { $0.stepWeekly(up: false) } }, more: { update { $0.stepWeekly(up: true) } },
+                     lessLabel: "Half a drink less a week", moreLabel: "Half a drink more a week")
             Text("One change at a time: each starts when the one before it ends. Drinks a week is what your week adds up to at the end, so more dry days or a lower limit bring it down too.")
                 .font(.system(size: 13, weight: .light))
                 .foregroundStyle(Theme.muted)

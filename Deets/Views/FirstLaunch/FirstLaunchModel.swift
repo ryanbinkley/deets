@@ -110,7 +110,7 @@ final class FirstLaunchModel {
     func buildSteps() {
         var p = PlanSuggestion.steps(now: now, occasions: occasions, start: today, gentle: safetyYes)
         if !wantDry { p.dryGoal = now.dryDays }
-        if !wantBig { p.biggestGoal = max(1, now.biggest) }
+        if !wantBig { p.biggestGoal = now.biggest }
         if !wantWeek { p.scale = p.scaleFor(weeklyTotal: now.total) }
         if !wantOccasions { p.occasionKeep = 0 }
         staged = p

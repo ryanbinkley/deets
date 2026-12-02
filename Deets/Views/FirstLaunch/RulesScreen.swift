@@ -120,21 +120,26 @@ struct RulesAdjustScreen: View {
             }
             Hairline().padding(.vertical, 16)
 
-            // Biggest day
+            // Biggest day: half a drink at a time, above today too; "No limit" takes it away.
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Biggest day").font(.system(size: 17))
                     Text("Now \(Format.amount(r.now.biggest))").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                    if r.dailyLimit != nil {
+                        Button("No limit") { update { $0.dailyLimit = nil } }
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.ink)
+                            .underline()
+                            .frame(minHeight: 32)
+                            .buttonStyle(.plain)
+                    }
                 }
                 Spacer()
                 GoalStepper(value: r.dailyLimit.map { Format.plain($0) } ?? "No limit",
-                            canLess: (r.dailyLimit ?? 2) > 1, canMore: r.dailyLimit != nil,
-                            less: { update { p in p.dailyLimit = p.dailyLimit.map { max(1, $0 - 1) } ?? max(1, p.now.biggest.rounded(.down)) } },
-                            more: { update { p in
-                                guard let c = p.dailyLimit else { return }
-                                p.dailyLimit = c + 1 > p.now.biggest ? nil : c + 1
-                            } },
-                            lessLabel: "Lower the biggest-day limit", moreLabel: "Raise the biggest-day limit")
+                            canLess: (r.dailyLimit ?? 1) > 0, canMore: r.dailyLimit != nil,
+                            less: { update { p in p.dailyLimit = (p.dailyLimit ?? p.now.biggest).nextHalf(up: false) } },
+                            more: { update { p in p.dailyLimit = p.dailyLimit?.nextHalf(up: true) } },
+                            lessLabel: "Lower the biggest-day limit by half a drink", moreLabel: "Raise the biggest-day limit by half a drink")
             }
 
             // Special occasions
