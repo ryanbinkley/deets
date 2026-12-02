@@ -48,6 +48,11 @@ public struct PlanSummary: Sendable {
         public let amount: Double
         public let plan: Double
         public var isOver: Bool { Format.isOver(amount, plan: plan) }
+
+        public init(amount: Double, plan: Double) {
+            self.amount = amount
+            self.plan = plan
+        }
     }
 
     public let annualPlan: Double

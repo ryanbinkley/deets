@@ -232,6 +232,21 @@ final class PlanTrackerTests: XCTestCase {
         XCTAssertEqual(t.progress?.of, p.steps.count)
     }
 
+    func testToday() {
+        let p = plan()
+        // On plan for two weeks, then today (day 16) with nothing yet.
+        var pairs: [(Day, Double)] = []
+        for i in 0..<14 { let d = p.start.adding(days: i); pairs.append((d, p.allowance(on: d)!)) }
+        let today = p.start.adding(days: 16)
+        let t = PlanToday(plan: .steps(p), totals: DayTotals(pairs), today: today)
+        XCTAssertEqual(t.weeks.count, 2)
+        XCTAssertFalse(t.sinceStart.isOver)
+        XCTAssertFalse(t.last7.isOver)
+        XCTAssertEqual(t.sinceStart.amount, (0..<14).reduce(0.0) { $0 + p.allowance(on: p.start.adding(days: $1))! }, accuracy: 0.001)
+        XCTAssertTrue(t.sinceNote.hasSuffix("under plan"))
+        XCTAssertEqual(t.dryPlanned, (0..<7).filter { t.tracker.isPlannedDry(on: today.adding(days: $0 - 6)) }.count)
+    }
+
     func testRulesPlansDontMove() {
         let r = RulesPlan(start: Day(year: 2026, month: 12, day: 1), now: TypicalWeek([2, 2, 2, 2, 3, 3, 0]), dryWeekdays: [2], dryWeeksPerMonth: 0, dryMonths: [])
         let t = PlanTracker(plan: .rules(r), totals: DayTotals([]), today: Day(year: 2026, month: 12, day: 20))

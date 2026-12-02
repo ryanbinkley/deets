@@ -118,3 +118,45 @@ extension StagedPlan {
         return week(at: pw)[day.mondayIndex] * (1 + (m - 1) * occasionKeep)
     }
 }
+
+/// What Today shows when there's a plan: the last 7 days and the time since the start, each against
+/// what the plan allowed (as it played out), dry days kept, and each finished week for the staircase.
+public struct PlanToday: Sendable {
+    public let tracker: PlanTracker
+    public let last7: PlanSummary.Window
+    /// Dry days among the six finished days of the last 7 (today isn't over yet).
+    public let dryKept: Int
+    /// Dry days the plan asks for in the last 7 days.
+    public let dryPlanned: Int
+    public let sinceStart: PlanSummary.Window
+    /// Each finished week since the start: what was drunk and what the plan allowed.
+    public let weeks: [(start: Day, amount: Double, plan: Double)]
+
+    public init(plan: DrinkingPlan, totals: DayTotals, today: Day) {
+        let tracker = PlanTracker(plan: plan, totals: totals, today: today)
+        self.tracker = tracker
+        let from = today.adding(days: -6)
+        let before = plan.now.total / 7
+        last7 = PlanSummary.Window(amount: totals.sum(from: from, through: today),
+                                   plan: tracker.allowance(from: from, through: today, before: before))
+        dryKept = (0..<6).filter { totals[from.adding(days: $0)] == 0 }.count
+        dryPlanned = (0..<7).filter { tracker.isPlannedDry(on: from.adding(days: $0)) }.count
+        let start = plan.start
+        sinceStart = PlanSummary.Window(amount: today >= start ? totals.sum(from: start, through: today) : 0,
+                                        plan: today >= start ? tracker.allowance(from: start, through: today, before: 0) : 0)
+        var weeks: [(Day, Double, Double)] = []
+        var s = start
+        while s.adding(days: 6) < today {
+            let e = s.adding(days: 6)
+            weeks.append((s, totals.sum(from: s, through: e), tracker.allowance(from: s, through: e, before: 0)))
+            s = s.adding(days: 7)
+        }
+        self.weeks = weeks
+    }
+
+    /// "4.6 under plan" / "1.2 over plan", by the displayed amounts.
+    public var sinceNote: String {
+        let diff = Format.shown(sinceStart.plan) - Format.shown(sinceStart.amount)
+        return diff >= 0 ? "\(Format.amount(diff)) under plan" : "\(Format.amount(-diff)) over plan"
+    }
+}
