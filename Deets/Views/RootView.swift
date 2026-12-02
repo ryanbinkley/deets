@@ -36,18 +36,18 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Group {
-                switch tab {
-                case .today:
-                    TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
-                              onSettings: { showSettings = true },
-                              onMakePlan: { showPlanMaker = true })
-                case .history:
-                    HistoryView(onLog: { logRequest = LogRequest(day: $0) })
-                case .trends:
-                    TrendsView()
-                }
+            // Swipe sideways between Today, History and Trends (or tap the tab bar).
+            TabView(selection: $tab) {
+                TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
+                          onSettings: { showSettings = true },
+                          onMakePlan: { showPlanMaker = true })
+                    .tag(AppTab.today)
+                HistoryView(onLog: { logRequest = LogRequest(day: $0) })
+                    .tag(AppTab.history)
+                TrendsView()
+                    .tag(AppTab.trends)
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             TabBar(tab: $tab)
         }
@@ -146,7 +146,7 @@ struct TabBar: View {
             Hairline()
             HStack {
                 ForEach(AppTab.allCases, id: \.self) { item in
-                    Button { tab = item } label: {
+                    Button { withAnimation(.easeOut(duration: 0.3)) { tab = item } } label: {
                         VStack(spacing: 5) {
                             Text(item.rawValue)
                                 .font(.system(size: 13, weight: tab == item ? .medium : .regular))

@@ -8,6 +8,9 @@ struct TrendsView: View {
     @Query private var plans: [YearPlan]
     @Query private var records: [PlanRecord]
     @AppStorage("showWHO") private var showWHO = true
+    /// The day of the year (1-based) or the week a finger is on, while dragging on a chart.
+    @State private var scrubDay: Int?
+    @State private var scrubWeek: Int?
 
     /// The year's plan: from the drinking plan when there is one, otherwise the number set in Settings.
     private func annualPlan(_ year: Int, totals: DayTotals, today: Day) -> Double {
@@ -43,13 +46,13 @@ struct TrendsView: View {
                     Text("projected").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
                 }
                 .padding(.top, 10)
-                Text("At your last 13 weeks’ pace of \(String(format: "%.1f", t.weeklyPace)) a week, you’ll finish the year \(Format.whole(Double(abs(diff)))) \(diff > 0 ? "over" : "under") your plan.")
-                    .font(.system(size: 13, weight: .light))
-                    .foregroundStyle(Theme.muted)
+                Text(scrubDay.map { readout(t, day: $0) } ?? "At your last 13 weeks’ pace of \(String(format: "%.1f", t.weeklyPace)) a week, you’ll finish the year \(Format.whole(Double(abs(diff)))) \(diff > 0 ? "over" : "under") your plan.")
+                    .font(.system(size: 13, weight: scrubDay == nil ? .light : .regular))
+                    .foregroundStyle(scrubDay == nil ? Theme.muted : Theme.ink)
                     .lineSpacing(3)
                     .padding(.top, 8)
 
-                YearChart(trend: t)
+                YearChart(trend: t, scrubDay: $scrubDay)
                     .frame(height: 190)
                     .padding(.top, 14)
 
@@ -63,7 +66,7 @@ struct TrendsView: View {
                     }
                 }
                 .padding(.top, 6)
-                WeeklyChart(trend: t, showWHO: showWHO)
+                WeeklyChart(trend: t, showWHO: showWHO, scrubWeek: $scrubWeek)
                     .frame(height: 140)
                     .padding(.top, 8)
 
@@ -79,6 +82,24 @@ struct TrendsView: View {
             .padding(.bottom, 24)
         }
     }
+}
+
+/// "Mar 14: 42.5 so far, plan 48", or ahead of today, what the projection says.
+private func readout(_ t: TrendSummary, day: Int) -> String {
+    let date = Day(year: t.year, month: 1, day: 1).adding(days: day - 1).shortTitle
+    let plan = t.annualPlan * Double(day) / Double(t.daysInYear)
+    if day <= t.daily.count {
+        let actual = t.daily.prefix(day).reduce(0, +)
+        return "\(date): \(Format.amount(actual)) so far, plan \(Format.amount(plan))"
+    }
+    return "\(date): about \(Format.whole(projected(t, day: day))) projected, plan \(Format.whole(plan))"
+}
+
+/// The projection line's value on a day after today.
+private func projected(_ t: TrendSummary, day: Int) -> Double {
+    let done = t.daily.count, n = t.daysInYear
+    guard n > done else { return t.yearToDate }
+    return t.yearToDate + (t.projectedYearEnd - t.yearToDate) * Double(day - done) / Double(n - done)
 }
 
 /// "−38%", "+5%", or "—" without last year's data.
@@ -156,9 +177,11 @@ private struct MonthLetters: View {
     }
 }
 
-/// Running total against the plan, with the projection and the three labels.
+/// Running total against the plan, with the projection and the three labels. Drag along it and
+/// a dot rides each line to the day under your thumb.
 private struct YearChart: View {
     let trend: TrendSummary
+    @Binding var scrubDay: Int?
 
     var body: some View {
         GeometryReader { geo in
@@ -191,8 +214,40 @@ private struct YearChart: View {
                 ForEach(layout.labels) { label in
                     ChartLabelView(label: label)
                 }
+                .opacity(scrubDay == nil ? 1 : 0.25)
                 MonthLetters(centers: layout.monthCenters, y: geo.size.height - 6)
+                if let day = scrubDay {
+                    Canvas { ctx, _ in
+                        let x = layout.x(day: Double(day))
+                        var rule = Path()
+                        rule.move(to: CGPoint(x: x, y: 4))
+                        rule.addLine(to: CGPoint(x: x, y: layout.baseline))
+                        ctx.stroke(rule, with: .color(Theme.muted), lineWidth: 0.75)
+                        let plan = trend.annualPlan * Double(day) / Double(trend.daysInYear)
+                        let planDot = DeetsCore.Point(x, layout.y(plan))
+                        ctx.fill(dot(planDot, 4), with: .color(Theme.paper))
+                        ctx.stroke(dot(planDot, 4), with: .color(Theme.ink), lineWidth: 1.25)
+                        let isPast = day <= trend.daily.count
+                        let value = isPast ? trend.daily.prefix(day).reduce(0, +) : projected(trend, day: day)
+                        let actualDot = DeetsCore.Point(x, layout.y(value))
+                        if isPast {
+                            ctx.fill(dot(actualDot, 4.5), with: .color(Theme.accent))
+                        } else {
+                            ctx.fill(dot(actualDot, 4), with: .color(Theme.paper))
+                            ctx.stroke(dot(actualDot, 4), with: .color(Theme.accent), lineWidth: 1.5)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
             }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    let day = layout.day(atX: min(max(0, Double(drag.location.x)), layout.plotWidth))
+                    if day != scrubDay { scrubDay = day }
+                }
+                .onEnded { _ in scrubDay = nil })
+            .sensoryFeedback(.selection, trigger: scrubDay.map { $0 / 7 })
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Running total for \(String(trend.year)): \(Format.amount(trend.yearToDate)) so far against a plan of \(Format.whole(trend.annualPlan)), projected to finish at \(Format.whole(trend.projectedYearEnd)).")
@@ -221,10 +276,17 @@ private struct ChartLabelView: View {
     }
 }
 
-/// Each week of the year on the same timeline; future weeks are empty.
+/// Each week of the year on the same timeline; future weeks are empty. Drag along it to see a
+/// week's total in a box over the chart.
 private struct WeeklyChart: View {
     let trend: TrendSummary
     let showWHO: Bool
+    @Binding var scrubWeek: Int?
+
+    /// Where a week sits across the chart, matching the bars.
+    private func center(_ w: TrendSummary.Week, width: Double) -> Double {
+        min(max(0, (Double(w.offset) + 3.5) / Double(trend.daysInYear) * width), width)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -247,9 +309,53 @@ private struct WeeklyChart: View {
                     ctx.stroke(hLine(layout.baseline + 0.5), with: .color(Theme.line), lineWidth: 1)
                 }
                 MonthLetters(centers: layout.monthCenters, y: geo.size.height - 7)
+                if let i = scrubWeek, trend.weeks.indices.contains(i) {
+                    let w = trend.weeks[i]
+                    let x = CGFloat(center(w, width: layout.plotWidth))
+                    Canvas { ctx, _ in
+                        var rule = Path()
+                        rule.move(to: CGPoint(x: x, y: 30))
+                        rule.addLine(to: CGPoint(x: x, y: layout.baseline))
+                        ctx.stroke(rule, with: .color(Theme.ink), lineWidth: 1)
+                    }
+                    .allowsHitTesting(false)
+                    WeekCallout(week: w, plan: trend.weeklyPlan)
+                        .fixedSize()
+                        .position(x: min(max(x, 62), geo.size.width - 62), y: 14)
+                        .allowsHitTesting(false)
+                }
             }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    let x = Double(drag.location.x)
+                    let distances: [Double] = trend.weeks.map { abs(center($0, width: layout.plotWidth) - x) }
+                    let nearest: Int? = distances.indices.min { distances[$0] < distances[$1] }
+                    if nearest != scrubWeek { scrubWeek = nearest }
+                }
+                .onEnded { _ in scrubWeek = nil })
+            .sensoryFeedback(.selection, trigger: scrubWeek)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Weekly standard drinks for \(String(trend.year)), against a weekly plan of \(Format.amount(trend.weeklyPlan)).")
+    }
+}
+
+/// "Week of Mar 9 · 12.4 drinks", in a small dark box.
+private struct WeekCallout: View {
+    let week: TrendSummary.Week
+    let plan: Double
+
+    var body: some View {
+        let amount: String = week.isFuture ? "not yet" : week.amount > 0 ? "\(Format.amount(week.amount)) drinks" : "dry week"
+        HStack(spacing: 6) {
+            Text("Week of \(week.start.shortTitle)").font(.system(size: 12, weight: .light))
+            Text(amount).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(!week.isFuture && Format.isOver(week.amount, plan: plan) ? Theme.accent : Theme.paper)
+        }
+        .foregroundStyle(Theme.paper)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink))
     }
 }

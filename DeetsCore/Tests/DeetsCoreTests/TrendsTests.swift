@@ -146,6 +146,21 @@ final class ChartLayoutTests: XCTestCase {
         XCTAssertLessThan(layout.monthCenters[11], layout.plotWidth)
     }
 
+    /// Scrubbing maps a finger to a day and back, and the actual line passes through its points.
+    func testScrubbingPositions() {
+        let (_, totals, plan) = profiles[1]
+        let t = TrendSummary(totals: totals, annualPlan: plan, year: 2026, today: today)
+        let layout = YearChartLayout(trend: t, width: 342, height: 190)
+        XCTAssertEqual(layout.day(atX: 0), 1)
+        XCTAssertEqual(layout.day(atX: layout.plotWidth), t.daysInYear)
+        XCTAssertEqual(layout.day(atX: layout.x(day: 100) - 0.01), 100)
+        XCTAssertEqual(layout.y(0), layout.baseline, accuracy: 1e-9)
+        let d = min(60, t.daily.count)
+        let cum = t.daily.prefix(d).reduce(0, +)
+        XCTAssertEqual(layout.actual[d].y, layout.y(cum), accuracy: 1e-9)
+        XCTAssertEqual(layout.actual[d].x, layout.x(day: Double(d)), accuracy: 1e-9)
+    }
+
     func testWeeklyBarsShareTheYearScale() {
         let (_, totals, plan) = profiles[2]
         let t = TrendSummary(totals: totals, annualPlan: plan, year: 2026, today: today)

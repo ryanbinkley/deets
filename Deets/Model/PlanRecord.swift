@@ -61,7 +61,7 @@ extension DrinkingPlan {
         switch self {
         case .steps: return "Step by step"
         case .rules: return "Clear rules"
-        case .steady: return "Keep it steady"
+        case .steady: return "Maintain"
         }
     }
 }

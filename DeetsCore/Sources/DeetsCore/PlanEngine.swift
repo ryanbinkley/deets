@@ -463,7 +463,7 @@ public struct RulesPlan: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Keep it steady
+// MARK: - Maintain
 
 /// No change: their usual week is the line to stay at or under. It starts as our best guess (from
 /// their history or their answers) and they correct it: drinks a week in half drinks, dry days one

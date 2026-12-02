@@ -1,8 +1,9 @@
 import SwiftUI
 import DeetsCore
 
-/// Keep it steady: our best guess at their usual week as one line, with − and + to correct it.
-/// There's no plan against today's pace: the line is both.
+/// Maintain: our best guess at their usual week as one line, with − and + to correct it.
+/// There's no plan against today's pace: the line is both. The chart's height is set by the guess,
+/// so the end of the line rises and falls as they adjust it.
 struct SteadyAdjustScreen: View {
     let model: FirstLaunchModel
     let onStart: () -> Void
@@ -22,7 +23,7 @@ struct SteadyAdjustScreen: View {
                         .padding(.top, 16)
                         .padding(.bottom, 24)
                 }
-                PrimaryButton(title: "Keep it steady", action: onStart)
+                PrimaryButton(title: "Start this plan", action: onStart)
                     .padding(.horizontal, 24)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
@@ -91,6 +92,10 @@ struct SteadyHeader: View {
     var body: some View {
         let running = plan.runningTotal(days: SteadyHeader.days)
         let end = plan.start.adding(days: SteadyHeader.days)
+        let last = running.last ?? 0
+        // The y axis comes from our guess, with room above it, so adjusting moves the end dot.
+        let guessed = SteadyPlan(start: plan.start, guess: plan.guess, occasions: plan.occasions).runningTotal(days: SteadyHeader.days).last ?? 0
+        let top = max(guessed * 1.5, last * 1.06, 1)
         VStack(alignment: .leading, spacing: 0) {
             SectionLabel("Your usual · from \(plan.start.shortTitle)")
             HStack(alignment: .top, spacing: 28) {
@@ -109,7 +114,7 @@ struct SteadyHeader: View {
                 Spacer()
             }
             .padding(.top, 8)
-            OneLineChart(start: plan.start, running: running)
+            OneLineChart(start: plan.start, shape: running.map { last > 0 ? $0 / last : 0 }, end: last, top: top)
                 .frame(height: 130)
                 .padding(.top, 8)
             WeekRow(label: "A week", days: plan.week, scale: max(plan.week.max() ?? 0, 0.01))
@@ -131,33 +136,42 @@ struct SteadyHeader: View {
     }
 }
 
-/// A running total as a single dashed line in ink, with month initials under it.
-struct OneLineChart: View {
+/// A running total as a single dashed line in ink, with month initials under it. Its end value
+/// animates, so the line and its end dot glide up or down when the plan changes.
+struct OneLineChart: View, Animatable {
     let start: Day
-    let running: [Double]
+    /// The running total as a fraction of its end, day by day.
+    let shape: [Double]
+    var end: Double
+    /// The top of the y axis.
+    let top: Double
+
+    var animatableData: Double {
+        get { end }
+        set { end = newValue }
+    }
 
     var body: some View {
         Canvas { ctx, size in
-            let n = max(1, running.count)
+            let n = max(1, shape.count)
             let pw = size.width - 40
             let b = size.height - 22, h = b - 10
-            let top = max(running.last ?? 0, 1) * 1.06
+            let top = max(self.top, end * 1.06, 1)
             let x = { (d: Int) in CGFloat(d) / CGFloat(n) * pw }
             let y = { (v: Double) in b - CGFloat(v / top) * h }
             var line = Path()
             line.move(to: CGPoint(x: 0, y: b))
-            for (i, v) in running.enumerated() { line.addLine(to: CGPoint(x: x(i + 1), y: y(v))) }
+            for (i, f) in shape.enumerated() { line.addLine(to: CGPoint(x: x(i + 1), y: y(f * end))) }
             ctx.stroke(line, with: .color(Theme.ink), style: Theme.planStroke)
             var axis = Path()
             axis.move(to: CGPoint(x: 0, y: b + 0.5))
             axis.addLine(to: CGPoint(x: pw, y: b + 0.5))
             ctx.stroke(axis, with: .color(Theme.line), lineWidth: 1)
-            let last = running.last ?? 0
-            let endPoint = CGPoint(x: x(n), y: y(last))
+            let endPoint = CGPoint(x: x(n), y: y(end))
             let r = CGRect(x: endPoint.x - 3.5, y: endPoint.y - 3.5, width: 7, height: 7)
             ctx.fill(Path(ellipseIn: r), with: .color(Theme.paper))
             ctx.stroke(Path(ellipseIn: r), with: .color(Theme.ink), lineWidth: 1.25)
-            ctx.draw(Text(Format.whole(last)).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink),
+            ctx.draw(Text(Format.whole(end)).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink),
                      at: CGPoint(x: endPoint.x + 8, y: endPoint.y), anchor: .leading)
             var d = 0
             while d < n {
@@ -173,6 +187,6 @@ struct OneLineChart: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("At your usual week, about \(Format.whole(running.last ?? 0)) drinks by \(start.adding(days: running.count).shortTitle).")
+        .accessibilityLabel("At your usual week, about \(Format.whole(end)) drinks by \(start.adding(days: shape.count).shortTitle).")
     }
 }

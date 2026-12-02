@@ -234,6 +234,16 @@ public struct YearChartLayout: Sendable {
     public let current: Point?
     public let labels: [ChartLabel]
     public let monthCenters: [Double]
+    let days: Double
+    let plotHeight: Double
+    let top: Double
+
+    /// Where day `day` of the year falls (0 = the start of January 1).
+    public func x(day: Double) -> Double { day / days * plotWidth }
+    /// Which day of the year (1-based, clamped) a point `x` falls on.
+    public func day(atX x: Double) -> Int { min(Int(days), max(1, Int((x / plotWidth * days).rounded(.up)))) }
+    /// The height for a running total.
+    public func y(_ v: Double) -> Double { baseline - v / top * plotHeight }
 
     public init(trend t: TrendSummary, width: Double, height: Double, gutter: Double = 44) {
         let pw = width - gutter
@@ -241,6 +251,9 @@ public struct YearChartLayout: Sendable {
         let h = b - 14
         let top = max(t.annualPlan, t.projectedYearEnd, t.yearToDate, 1) * 1.06
         let n = Double(t.daysInYear)
+        self.days = n
+        self.plotHeight = h
+        self.top = top
         func x(_ day: Double) -> Double { day / n * pw }
         func y(_ v: Double) -> Double { b - v / top * h }
 

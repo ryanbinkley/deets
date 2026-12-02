@@ -3,7 +3,8 @@ import SwiftData
 import DeetsCore
 
 /// A year of dots: one row per month, one dot per day. Dry days are tiny grey dots, drinking days
-/// orange and sized to your own range. Tap any past day to see, delete or add its drinks.
+/// orange and sized to your own range. Tap any past day, or drag across the year, to see, delete or
+/// add its drinks: the day under your thumb is ringed and its details follow.
 struct HistoryView: View {
     @Environment(\.modelContext) private var context
     @Query private var entries: [Entry]
@@ -53,11 +54,19 @@ struct HistoryView: View {
 
                 VStack(spacing: 0) {
                     ForEach(1...12, id: \.self) { month in
-                        MonthRow(year: year, month: month, totals: totals, today: today, selected: day, scale: scale) {
-                            selected = $0
-                        }
+                        MonthRow(year: year, month: month, totals: totals, today: today, selected: day, scale: scale)
                     }
                 }
+                .overlay {
+                    GeometryReader { geo in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                                pick(at: drag.location, width: geo.size.width, today: today)
+                            })
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: day)
                 .padding(.top, 24)
 
                 DayDetail(day: day, entries: entries.filter { $0.dayKey == day.key }, total: totals[day],
@@ -75,6 +84,18 @@ struct HistoryView: View {
             .font(.system(size: 15, weight: .light))
             .foregroundStyle(enabled ? Theme.muted : Theme.line)
             .frame(width: 44, height: 44)
+    }
+
+    /// The day under a finger on the year grid; future days aren't picked.
+    private func pick(at point: CGPoint, width: CGFloat, today: Day) {
+        let month = min(12, max(1, Int(point.y / MonthRow.height) + 1))
+        let pitch = (width - MonthRow.labelWidth - MonthRow.totalWidth) / 31
+        let first = Day(year: year, month: month, day: 1)
+        let next = month == 12 ? Day(year: year + 1, month: 1, day: 1) : Day(year: year, month: month + 1, day: 1)
+        let d = min(first.days(to: next), max(1, Int((point.x - MonthRow.labelWidth) / pitch) + 1))
+        let day = Day(year: year, month: month, day: d)
+        guard day <= today, day != selected else { return }
+        selected = day
     }
 
     private func changeYear(_ delta: Int) {
@@ -102,7 +123,12 @@ private struct MonthRow: View {
     let today: Day
     let selected: Day
     let scale: DotScale
-    let onSelect: (Day) -> Void
+
+    static let height: CGFloat = 26
+    static let labelWidth: CGFloat = 28
+    static let totalWidth: CGFloat = 34
+    /// Room either side so a big dot on the 1st or the 31st isn't cut off.
+    private static let bleed: CGFloat = 10
 
     private static let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -116,13 +142,14 @@ private struct MonthRow: View {
             Text(Self.names[month - 1])
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
-                .frame(width: 28, alignment: .leading)
+                .frame(width: Self.labelWidth, alignment: .leading)
             GeometryReader { geo in
                 let pitch = geo.size.width / 31
+                let bleed = Self.bleed
                 Canvas { ctx, size in
                     let cy = size.height / 2
                     func circle(_ d: Int, _ r: CGFloat) -> Path {
-                        let cx = pitch * (CGFloat(d) - 0.5)
+                        let cx = bleed + pitch * (CGFloat(d) - 0.5)
                         return Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
                     }
                     var drinks = Path()
@@ -146,19 +173,14 @@ private struct MonthRow: View {
                         ctx.stroke(circle(selected.day, r), with: .color(Theme.ink), lineWidth: 1.5)
                     }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { location in
-                    let d = Int(location.x / pitch) + 1
-                    guard d >= 1, d <= length else { return }
-                    let day = Day(year: year, month: month, day: d)
-                    if day <= today { onSelect(day) }
-                }
+                .frame(width: geo.size.width + 2 * bleed, height: geo.size.height)
+                .offset(x: -bleed)
             }
-            .frame(height: 26)
+            .frame(height: Self.height)
             Text(monthTotal > 0 ? (monthTotal >= 100 ? Format.whole(monthTotal) : Format.amount(monthTotal)) : "—")
                 .font(.system(size: 11, weight: .light))
                 .foregroundStyle(monthTotal > 0 ? Theme.ink : Theme.muted)
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: Self.totalWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(Self.names[month - 1]): \(Format.amount(monthTotal)) standard drinks")

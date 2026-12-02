@@ -142,26 +142,26 @@ final class ScreenshotTests: XCTestCase {
         snap("27-today-on-rules")
     }
 
-    /// Keep it steady: one line, the usual week corrected by half a drink, then Today.
-    func testSteadyPlan() throws {
+    /// Maintain: one line, the usual week corrected by half a drink, then Today.
+    func testMaintainPlan() throws {
         let app = launchFirstLaunch()
         answerTheQuestions(app, snaps: false)
 
         tap(app, "No")
-        let steady = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Keep it steady'")).firstMatch
+        let steady = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Maintain'")).firstMatch
         XCTAssertTrue(steady.waitForExistence(timeout: 5))
         steady.tap()
         tap(app, "Next")
-        XCTAssertTrue(app.buttons["Keep it steady"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start this plan"].waitForExistence(timeout: 5))
         sleep(1)
-        snap("29-steady")
+        snap("29-maintain")
         app.buttons["Half a drink more a week"].firstMatch.tap()
         sleep(1)
-        snap("30-steady-adjusted")
-        app.buttons["Keep it steady"].tap()
+        snap("30-maintain-adjusted")
+        app.buttons["Start this plan"].tap()
 
         finishCheckIns(app)
-        snap("31-today-steady")
+        snap("31-today-maintain")
     }
 
     private func launchFirstLaunch() -> XCUIApplication {

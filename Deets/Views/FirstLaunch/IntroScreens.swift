@@ -385,7 +385,7 @@ struct ApproachScreen: View {
                            text: "Small changes over a few months. The plan eases you down to where you want to be.")
                     option(.rules, title: "Clear rules", badge: nil,
                            text: "A few lines you live by, like two dry days a week or a dry January. Easy to remember, nothing to work out.")
-                    option(.steady, title: "Keep it steady", badge: nil,
+                    option(.steady, title: "Maintain", badge: nil,
                            text: "Stay about where you are, without drifting higher. One line: your usual week.")
                 }
                 .padding(.top, 24)

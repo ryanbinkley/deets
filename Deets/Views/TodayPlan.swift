@@ -175,7 +175,7 @@ struct WeeksChart: View {
     }
 }
 
-/// "Your usual · Keeping it steady": the usual week, each finished week against it, and how last week went.
+/// "Your usual · Maintaining": the usual week, each finished week against it, and how last week went.
 struct SteadyBlock: View {
     let plan: SteadyPlan
     let today: PlanToday
@@ -187,7 +187,7 @@ struct SteadyBlock: View {
             HStack(alignment: .firstTextBaseline) {
                 SectionLabel("Your usual")
                 Spacer()
-                Text("Keeping it steady").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                Text("Maintaining").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Format.amount(plan.weekly))
