@@ -26,7 +26,10 @@ final class FirstLaunchModel {
     var importDetail = ""
     var safetyYes = false
     var approach: PlanApproach = .steps
-    var wantDry = true, wantBig = true, wantWeek = true, wantOccasions = true
+    var wantDry = true
+    var wantBig = true
+    var wantWeek = true
+    var wantOccasions = true
     var staged: StagedPlan?
     var rules: RulesPlan?
     var rulesChange = ""
