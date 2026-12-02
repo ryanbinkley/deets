@@ -254,15 +254,14 @@ struct RulesAdjustScreen: View {
         }
     }
 
-    /// "We started with Sundays, from your answers, and added Wednesdays."
+    /// "Sundays, which you keep dry now, and Wednesdays added. Change any of them."
     private func dayNote(_ r: RulesPlan) -> String? {
         let kept = (0..<7).filter { model.now.days[$0] == 0 && r.dryWeekdays.contains($0) }
         let added = (0..<7).filter { model.now.days[$0] > 0 && r.dryWeekdays.contains($0) }
         let names = { (days: [Int]) in PlanSuggestionList.join(days.map { Day.weekdayNames[$0] + "s" }) }
-        if !kept.isEmpty && !added.isEmpty {
-            return "\(names(kept)) from your answers, and \(names(added)) added. Change any of them."
-        }
-        if !kept.isEmpty { return "\(names(kept)) from your answers. Change any of them." }
+        let keptPart = kept.count <= 2 ? "\(names(kept)), which you keep dry now" : "The \(kept.count) days you keep dry now"
+        if !kept.isEmpty && !added.isEmpty { return "\(keptPart), and \(names(added)) added. Change any of them." }
+        if !kept.isEmpty { return "\(keptPart). Change any of them." }
         if !added.isEmpty { return "Tap a day to make it dry, or tap again to take it away." }
         return nil
     }

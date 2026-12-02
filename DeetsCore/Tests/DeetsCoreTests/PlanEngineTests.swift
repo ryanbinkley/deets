@@ -204,6 +204,21 @@ final class PlanEngineTests: XCTestCase {
     }
 }
 
+/// Suggestions never loosen what someone already does.
+final class LightDrinkerTests: XCTestCase {
+    func testSuggestionsKeepTodaysDryDays() {
+        let now = TypicalWeek([0, 0, 0, 0, 0, 4.5, 0])   // Saturdays only
+        let start = Day(year: 2026, month: 12, day: 1)
+        let p = PlanSuggestion.steps(now: now, occasions: [], start: start, gentle: false)
+        XCTAssertEqual(p.dryGoal, 6)
+        XCTAssertLessThanOrEqual(p.totals.plan, p.totals.pace)
+        XCTAssertTrue(PlanSuggestion.text(for: p).suggest.hasPrefix("We suggest holding on to your six dry days a week"))
+        let r = PlanSuggestion.rules(now: now, occasions: [], start: start)
+        XCTAssertEqual(r.dryWeekdays.count, 6)
+        XCTAssertFalse(r.dryWeekdays.contains(5))
+    }
+}
+
 /// The plan waits when a week goes over.
 final class PlanTrackerTests: XCTestCase {
     func plan() -> StagedPlan {

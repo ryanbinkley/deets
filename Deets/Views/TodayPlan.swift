@@ -123,7 +123,7 @@ struct Staircase: View {
             let tracker = today.tracker
             let weeks = max(plan.totalWeeks + tracker.weeksHeld, today.weeks.count + 1)
             let planned = (0..<weeks).map { cw in plan.week(at: tracker.planWeek(calendarWeek: cw)).reduce(0, +) }
-            let top = max(plan.now.total, today.weeks.map(\.amount).max() ?? 0) * 1.05
+            let top = max(plan.now.total, planned.max() ?? 0, today.weeks.map(\.amount).max() ?? 0) * 1.05
             let b = size.height - 4, h = size.height - 8
             let x = { (w: Double) in 5 + CGFloat(w / Double(weeks)) * (size.width - 10) }
             let y = { (v: Double) in b - CGFloat(v / max(top, 0.1)) * h }

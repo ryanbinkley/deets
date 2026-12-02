@@ -4,11 +4,13 @@ import Foundation
 ///
 /// - Weekly amount: down to the WHO low-risk level (10 a week) for people above it, or to 60% of
 ///   today if that's still above 10 (a gentler first three months); a fifth less for people already under it.
-/// - Dry days: one more than today, at least two, at most four.
+/// - Dry days: one more than today, at least two, at most four; never fewer than they keep today.
 /// - Biggest day: about 70% of today's biggest, never more than 5 (the WHO counts 6 or more on one
 ///   occasion as heavy); after a yes to the safety question, 60% of today but at least 5.
 /// - Each change takes a month, so the starting plan is a three-month change.
-/// - Rules: today's dry days plus a midweek one (at least two), a dry week every month and a dry January.
+/// - Rules: today's dry days plus a midweek one (at least two, and a new one only while that leaves
+///   two drinking days), a dry week every month and a dry January.
+/// - A suggestion never loosens what they do today.
 public enum PlanSuggestion {
     public static func weeklyGoal(for now: TypicalWeek) -> Double {
         let t = now.total
@@ -25,7 +27,7 @@ public enum PlanSuggestion {
     }
 
     public static func steps(now: TypicalWeek, occasions: [Occasion], start: Day, gentle: Bool) -> StagedPlan {
-        let dry = min(4, max(2, now.dryDays + 1))
+        let dry = max(now.dryDays, min(4, max(2, now.dryDays + 1)))
         let big = gentle ? max(5, (now.biggest * 0.6).rounded(.down)) : min(5, max(3, (now.biggest * 0.7).rounded(.down)))
         return StagedPlan(start: start, now: now, occasions: occasions, dryGoal: dry,
                           biggestGoal: min(big, max(1, now.biggest.rounded(.down))), weeklyGoal: weeklyGoal(for: now),
@@ -33,9 +35,10 @@ public enum PlanSuggestion {
     }
 
     public static func rules(now: TypicalWeek, occasions: [Occasion], start: Day) -> RulesPlan {
-        var dry = Set((0..<7).filter { now.days[$0] == 0 })
+        let today = Set((0..<7).filter { now.days[$0] == 0 })
+        var dry = today
         for i in StagedPlan.midweekFirst where dry.count < 2 { dry.insert(i) }
-        if dry.count == (0..<7).filter({ now.days[$0] == 0 }).count { dry.insert(StagedPlan.midweekFirst.first { !dry.contains($0) } ?? 2) }
+        if dry == today && dry.count <= 4, let i = StagedPlan.midweekFirst.first(where: { !dry.contains($0) }) { dry.insert(i) }
         return RulesPlan(start: start, now: now, occasions: occasions, dryWeekdays: dry, dryWeeksPerMonth: 1,
                          dryMonths: [1], occasionsBend: true)
     }
@@ -64,7 +67,8 @@ public enum PlanSuggestion {
         let weekly = plan.goalTotal.rounded()
         let who = abs(weekly - WHO.weeklyLowRisk) < 0.5 ? ", the WHO’s low-risk level" : ""
         let dry = plan.dryGoal == 1 ? "one dry day" : "\(word(Double(plan.dryGoal))) dry days"
-        let suggest = "We suggest working up to \(dry) a week, keeping any one day to \(drinks(plan.biggestGoal)) or fewer, and staying under \(drinks(weekly)) a week\(who)."
+        let dryPart = plan.dryGoal > plan.now.dryDays ? "working up to \(dry) a week" : "holding on to your \(dry) a week"
+        let suggest = "We suggest \(dryPart), keeping any one day to \(drinks(plan.biggestGoal)) or fewer, and staying under \(drinks(weekly)) a week\(who)."
         let extra: String
         if plan.gentleOnly {
             extra = "We’ll go gently because you sometimes feel shaky without a drink, and set the next stage together once you’re there."
