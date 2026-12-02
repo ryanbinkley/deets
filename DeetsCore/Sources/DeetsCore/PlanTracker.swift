@@ -77,6 +77,18 @@ public struct PlanTracker: Sendable {
         return total
     }
 
+    /// The plan's total for a calendar year, for Trends: what was actually drunk before the plan
+    /// started, then what the plan allows (future weeks assume each one comes in on plan).
+    public func yearTotal(_ year: Int, totals: DayTotals) -> Double {
+        var total = 0.0
+        var d = Day(year: year, month: 1, day: 1)
+        while d.year == year {
+            total += d < plan.start ? totals[d] : (allowance(on: d) ?? 0)
+            d = d.adding(days: 1)
+        }
+        return total
+    }
+
     // MARK: Step plans: where you are
 
     public struct Progress: Equatable, Sendable {

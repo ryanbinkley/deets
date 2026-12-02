@@ -7,7 +7,7 @@ struct DeetsApp: App {
     let container: ModelContainer
 
     init() {
-        let schema = Schema([Entry.self, YearPlan.self, UsualOverride.self])
+        let schema = Schema([Entry.self, YearPlan.self, UsualOverride.self, PlanRecord.self, RuleCheck.self])
         // `-demo` (used by the screenshot tests) runs on throwaway sample data.
         // Otherwise data lives on the device and syncs through the user's iCloud.
         let config = AppClock.isDemo

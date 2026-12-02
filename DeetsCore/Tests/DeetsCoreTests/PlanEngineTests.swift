@@ -247,6 +247,15 @@ final class PlanTrackerTests: XCTestCase {
         XCTAssertEqual(t.dryPlanned, (0..<7).filter { t.tracker.isPlannedDry(on: today.adding(days: $0 - 6)) }.count)
     }
 
+    func testYearTotal() {
+        let p = plan()
+        let before = Day(year: 2026, month: 12, day: 1)
+        let t = PlanTracker(plan: .steps(p), totals: DayTotals([(before, 3.0)]), today: p.start)
+        var expected = 3.0
+        for i in 0..<25 { expected += p.allowance(on: p.start.adding(days: i))! }   // Dec 7 … Dec 31
+        XCTAssertEqual(t.yearTotal(2026, totals: DayTotals([(before, 3.0)])), expected, accuracy: 0.001)
+    }
+
     func testRulesPlansDontMove() {
         let r = RulesPlan(start: Day(year: 2026, month: 12, day: 1), now: TypicalWeek([2, 2, 2, 2, 3, 3, 0]), dryWeekdays: [2], dryWeeksPerMonth: 0, dryMonths: [])
         let t = PlanTracker(plan: .rules(r), totals: DayTotals([]), today: Day(year: 2026, month: 12, day: 20))

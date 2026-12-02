@@ -1,0 +1,98 @@
+import Foundation
+import SwiftData
+import DeetsCore
+
+/// The plan made at first launch (or rebuilt from Settings). The newest one is in effect.
+/// The plan itself is stored as JSON so it can grow without schema changes; it syncs through iCloud.
+@Model
+final class PlanRecord {
+    /// "steps" or "rules".
+    var kindRaw: String = "steps"
+    var planData: Data = Data()
+    /// "You want to sleep better…", shown back to them on Today and in check-ins.
+    var want: String = ""
+    var answersData: Data = Data()
+    var createdAt: Date = Date()
+
+    init(plan: DrinkingPlan, want: String, answers: Answers) {
+        self.planData = (try? JSONEncoder().encode(plan)) ?? Data()
+        if case .rules = plan { self.kindRaw = "rules" } else { self.kindRaw = "steps" }
+        self.want = want
+        self.answersData = (try? JSONEncoder().encode(answers)) ?? Data()
+        self.createdAt = .now
+    }
+
+    var plan: DrinkingPlan? { try? JSONDecoder().decode(DrinkingPlan.self, from: planData) }
+    var answers: Answers { (try? JSONDecoder().decode(Answers.self, from: answersData)) ?? Answers() }
+
+    func set(_ plan: DrinkingPlan) {
+        planData = (try? JSONEncoder().encode(plan)) ?? Data()
+        if case .rules = plan { kindRaw = "rules" } else { kindRaw = "steps" }
+    }
+}
+
+/// An answer to a rule the calendar can't show ("water between drinks"), from the bedtime check-in.
+@Model
+final class RuleCheck {
+    var dayKey: String = ""
+    var rule: String = ""
+    /// 0 no, 1 mostly, 2 yes.
+    var answer: Int = 0
+    var updatedAt: Date = Date()
+
+    init(day: Day, rule: String, answer: Int) {
+        self.dayKey = day.key
+        self.rule = rule
+        self.answer = answer
+        self.updatedAt = .now
+    }
+}
+
+extension DrinkingPlan {
+    var kindTitle: String {
+        switch self {
+        case .steps: return "Step by step"
+        case .rules: return "Clear rules"
+        }
+    }
+}
+
+enum PlanRecordStore {
+    /// The plan in effect: the newest record that decodes.
+    static func current(_ records: [PlanRecord]) -> (record: PlanRecord, plan: DrinkingPlan)? {
+        for r in records.sorted(by: { $0.createdAt > $1.createdAt }) {
+            if let p = r.plan { return (r, p) }
+        }
+        return nil
+    }
+
+    @MainActor
+    static func save(_ plan: DrinkingPlan, want: String, answers: Answers, context: ModelContext) {
+        context.insert(PlanRecord(plan: plan, want: want, answers: answers))
+        try? context.save()
+    }
+
+    /// The habit rules asked about at bedtime, from the plan in effect.
+    static func checkInRules(_ plan: DrinkingPlan?) -> [HabitRule] {
+        guard case .rules(let r) = plan else { return [] }
+        return r.habits.filter { $0.tracking == .checkIn }
+    }
+
+    @MainActor
+    static func record(_ answer: Int, rule: String, day: Day, existing: [RuleCheck], context: ModelContext) {
+        if let c = existing.first(where: { $0.dayKey == day.key && $0.rule == rule }) {
+            c.answer = answer
+            c.updatedAt = .now
+        } else {
+            context.insert(RuleCheck(day: day, rule: rule, answer: answer))
+        }
+        try? context.save()
+    }
+
+    /// "9 of 12 nights": nights answered yes (mostly counts as half, rounded down) of nights answered.
+    static func kept(_ rule: String, in checks: [RuleCheck]) -> (kept: Int, of: Int) {
+        let mine = checks.filter { $0.rule == rule }
+        let score = mine.reduce(0) { $0 + $1.answer }
+        return (score / 2, mine.count)
+    }
+}

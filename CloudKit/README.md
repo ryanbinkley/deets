@@ -13,7 +13,8 @@ How SwiftData (Core Data) maps a model to CloudKit:
 - record type `CD_<Model>`, with `CD_entityName`;
 - a field `CD_<property>` for each property;
 - String properties also get `CD_<property>_ckAsset`, used for values too big for a record;
-- String and UUID → `STRING`, Date → `TIMESTAMP`, Double → `DOUBLE`, Int → `INT64`.
+- String and UUID → `STRING`, Date → `TIMESTAMP`, Double → `DOUBLE`, Int → `INT64`, Data → `BYTES`
+  (also with a `_ckAsset` for large values).
 
-Keep it in step with `Deets/Model/Models.swift`. Production only accepts additions: a field can
+Keep it in step with `Deets/Model/Models.swift` and `Deets/Model/PlanRecord.swift`. Production only accepts additions: a field can
 never be removed or change type once deployed, so add a new property rather than change an old one.

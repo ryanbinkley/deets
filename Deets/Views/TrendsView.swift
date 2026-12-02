@@ -6,12 +6,22 @@ import DeetsCore
 struct TrendsView: View {
     @Query private var entries: [Entry]
     @Query private var plans: [YearPlan]
+    @Query private var records: [PlanRecord]
     @AppStorage("showWHO") private var showWHO = true
+
+    /// The year's plan: from the drinking plan when there is one, otherwise the number set in Settings.
+    private func annualPlan(_ year: Int, totals: DayTotals, today: Day) -> Double {
+        if let current = PlanRecordStore.current(records) {
+            return PlanTracker(plan: current.plan, totals: totals, today: today).yearTotal(year, totals: totals)
+        }
+        return PlanStore.amount(for: year, in: plans)
+    }
 
     var body: some View {
         let today = AppClock.today
         let year = today.year
-        let t = TrendSummary(totals: entries.totals, annualPlan: PlanStore.amount(for: year, in: plans),
+        let totals = entries.totals
+        let t = TrendSummary(totals: totals, annualPlan: annualPlan(year, totals: totals, today: today),
                              year: year, today: today)
         let diff = Int(t.projectedDifference.rounded())
 

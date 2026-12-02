@@ -84,23 +84,100 @@ final class ScreenshotTests: XCTestCase {
         snap("08-trends-scrolled")
     }
 
+    /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.
     func testFirstLaunch() throws {
+        let app = launchFirstLaunch()
+        answerTheQuestions(app)
+
+        tap(app, "No", snap: "16-safety")
+        tap(app, "Next", snap: "17-approach")
+        tap(app, "See my plan", snap: "18-plan-type")
+        tap(app, "Review and adjust the plan", snap: "19-plan-summary")
+        XCTAssertTrue(app.buttons["Start this plan"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("20-plan-adjust")
+        app.buttons["One more dry day"].firstMatch.tap()
+        sleep(1)
+        snap("21-plan-adjust-more-dry")
+        app.swipeUp()
+        sleep(1)
+        snap("22-plan-adjust-scrolled")
+        app.buttons["Start this plan"].tap()
+
+        finishCheckIns(app)
+        snap("23-today-on-a-plan")
+    }
+
+    /// The clear-rules path: a custom rule typed in plain words, a habit rule, then Today.
+    func testRulesPlan() throws {
+        let app = launchFirstLaunch()
+        answerTheQuestions(app, snaps: false)
+
+        tap(app, "No")
+        let rules = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clear rules'")).firstMatch
+        XCTAssertTrue(rules.waitForExistence(timeout: 5))
+        rules.tap()
+        tap(app, "Next")
+        XCTAssertTrue(app.buttons["Review and adjust the rules"].waitForExistence(timeout: 5))
+        // A text field that grows is a text view underneath.
+        let change = app.textViews.firstMatch.waitForExistence(timeout: 3) ? app.textViews.firstMatch : app.textFields.firstMatch
+        if change.exists {
+            change.tap()
+            change.typeText("No drinking during Lent")
+        }
+        sleep(1)
+        snap("24-rules-summary")
+        app.buttons["Review and adjust the rules"].tap()
+        XCTAssertTrue(app.buttons["Start with these rules"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("25-rules")
+        app.swipeUp()
+        let water = app.buttons["Water between drinks"]
+        if water.waitForExistence(timeout: 3) && water.isHittable { water.tap() }
+        sleep(1)
+        snap("26-rules-scrolled")
+        app.buttons["Start with these rules"].tap()
+
+        finishCheckIns(app)
+        snap("27-today-on-rules")
+    }
+
+    private func launchFirstLaunch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-today", "2026-12-01", "-onboarding"]
+        app.launchArguments = ["-demo", "-today", "2026-12-01", "-onboarding", "-sampleAnswers"]
         app.launch()
+        return app
+    }
 
-        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 10))
-        sleep(1)
-        snap("11-first-launch-plan")
-        app.buttons["Next"].tap()
+    /// Standard drinks, the eight questions (already answered), what we heard and past data.
+    private func answerTheQuestions(_ app: XCUIApplication, snaps: Bool = true) {
+        tap(app, "Next", snap: snaps ? "11-standard-drink" : nil)
+        for i in 0..<6 { tap(app, "Next", snap: snaps && i == 0 ? "12-question" : nil) }
+        tap(app, "That’s about right", snap: snaps ? "13-heard" : nil, timeout: 15)
+        tap(app, "I haven’t", snap: snaps ? "14-past-data" : nil)
+        tap(app, "Next")
+        tap(app, "Next", snap: snaps ? "15-why" : nil)
+    }
 
+    private func finishCheckIns(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
-        sleep(1)
-        snap("12-first-launch-check-ins")
         // Choose None so the test isn't interrupted by the notification permission prompt.
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'None'")).firstMatch.tap()
         app.buttons["Start"].tap()
         XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 10))
+        sleep(1)
+    }
+
+    /// Waits for a button, optionally takes a screenshot, then taps it.
+    private func tap(_ app: XCUIApplication, _ label: String, snap name: String? = nil, timeout: TimeInterval = 5) {
+        let button = app.buttons[label].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: timeout), "No “\(label)” button")
+        if let name {
+            sleep(1)
+            snap(name)
+        }
+        button.tap()
+        sleep(1)
     }
 
     func testWeeklyCheckIn() throws {
@@ -110,7 +187,7 @@ final class ScreenshotTests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["This week"].waitForExistence(timeout: 10))
         sleep(1)
-        snap("13-check-in-week")
+        snap("28-check-in-week")
     }
 
     private func snap(_ name: String) {

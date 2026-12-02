@@ -7,8 +7,11 @@ import DeetsCore
 struct TodayView: View {
     @Query private var entries: [Entry]
     @Query private var plans: [YearPlan]
+    @Query private var records: [PlanRecord]
+    @Query private var checks: [RuleCheck]
     let onLog: () -> Void
     let onSettings: () -> Void
+    let onMakePlan: () -> Void
 
     var body: some View {
         let today = AppClock.today
@@ -34,6 +37,33 @@ struct TodayView: View {
                 .foregroundStyle(Theme.muted)
 
             Spacer(minLength: 16)
+            if let current = PlanRecordStore.current(records) {
+                TodayPlanBlocks(plan: current.plan, record: current.record, totals: totals, checks: checks, today: today)
+            } else {
+                yearBlocks(s, totals: totals, scale: scale, today: today)
+                MakePlanRow(action: onMakePlan).padding(.top, 16)
+            }
+            Spacer(minLength: 24)
+
+            Button(action: onLog) {
+                HStack(spacing: 10) {
+                    Text("+").font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Theme.accent)
+                    Text("Log a drink").font(.system(size: 17))
+                }
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .foregroundStyle(Theme.paper)
+                .background(Capsule().fill(Theme.ink))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Log a drink")
+            .padding(.bottom, 20)
+        }
+        .padding(.horizontal, 24)
+    }
+
+    /// Without a plan: the year's plan in three windows.
+    @ViewBuilder private func yearBlocks(_ s: PlanSummary, totals: DayTotals, scale: DotScale, today: Day) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             PeriodBlock(title: "Last 7 days", note: streakNote(s), window: s.last7, numberSize: 72) {
                 let days = (0..<7).map { today.adding(days: $0 - 6) }
                 DotStrip(values: days.dropLast().map { totals[$0] }, today: totals[today], scale: scale, style: .week)
@@ -64,22 +94,7 @@ struct TodayView: View {
             PeriodBlock(title: "\(String(today.year)) YTD", note: yearNote(s), window: s.yearToDate, numberSize: 44) {
                 EmptyView()
             }
-            Spacer(minLength: 24)
-
-            Button(action: onLog) {
-                HStack(spacing: 10) {
-                    Text("+").font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Theme.accent)
-                    Text("Log a drink").font(.system(size: 17))
-                }
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .foregroundStyle(Theme.paper)
-                .background(Capsule().fill(Theme.ink))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Log a drink")
-            .padding(.bottom, 20)
         }
-        .padding(.horizontal, 24)
     }
 
     private func streakNote(_ s: PlanSummary) -> String {

@@ -14,7 +14,10 @@ struct CheckInView: View {
     let from: Day
     let through: Day
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
     @Query private var entries: [Entry]
+    @Query private var records: [PlanRecord]
+    @Query private var checks: [RuleCheck]
     @State private var logDay: LogRequest?
 
     private var title: String {
@@ -68,11 +71,39 @@ struct CheckInView: View {
                     .frame(minHeight: 52)
                     Hairline()
                 }
+                habitQuestions
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 40)
         }
         .background(Theme.paper.ignoresSafeArea())
         .sheet(item: $logDay) { request in LogView(initialDay: request.day) }
+    }
+
+    /// Rules the calendar can't show ("Water between drinks"): a yes, mostly or no for the night.
+    @ViewBuilder private var habitQuestions: some View {
+        let habits = PlanRecordStore.checkInRules(PlanRecordStore.current(records)?.plan)
+        if !habits.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionLabel(from == through ? "Your other rules today" : "Your other rules, \(through.shortTitle)")
+                    .padding(.top, 28)
+                ForEach(habits, id: \.self) { h in
+                    let answer = checks.first { $0.dayKey == through.key && $0.rule == h.text }?.answer
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(h.text).font(.system(size: 16, weight: .light)).foregroundStyle(Theme.ink)
+                        HStack(spacing: 8) {
+                            ForEach(0..<3, id: \.self) { i in
+                                let value = 2 - i
+                                Chip(title: ["Yes", "Mostly", "No"][i], selected: answer == value) {
+                                    PlanRecordStore.record(value, rule: h.text, day: through, existing: checks, context: context)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .bottom) { Hairline() }
+                }
+            }
+        }
     }
 }

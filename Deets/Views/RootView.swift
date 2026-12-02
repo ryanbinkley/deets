@@ -17,6 +17,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query private var entries: [Entry]
     @Query private var overrides: [UsualOverride]
+    @Query private var records: [PlanRecord]
     @ObservedObject private var actions = ActionCenter.shared
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
@@ -27,6 +28,8 @@ struct RootView: View {
     @State private var logRequest: LogRequest?
     @State private var showSettings = false
     @State private var showOnboarding = false
+    @State private var showPlanMaker = false
+    @State private var planMakerAfterSettings = false
     @State private var checkIn: CheckInRequest?
     @State private var toast: String?
     @State private var lastEntry: Entry?
@@ -37,7 +40,8 @@ struct RootView: View {
                 switch tab {
                 case .today:
                     TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
-                              onSettings: { showSettings = true })
+                              onSettings: { showSettings = true },
+                              onMakePlan: { showPlanMaker = true })
                 case .history:
                     HistoryView(onLog: { logRequest = LogRequest(day: $0) })
                 case .trends:
@@ -57,9 +61,15 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: toast)
         .sheet(item: $logRequest) { request in LogView(initialDay: request.day) }
-        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            // Make a plan from Settings opens once Settings has closed.
+            if planMakerAfterSettings { planMakerAfterSettings = false; showPlanMaker = true }
+        }) {
+            SettingsView(onMakePlan: { planMakerAfterSettings = true; showSettings = false })
+        }
         .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
-        .fullScreenCover(isPresented: $showOnboarding, onDismiss: refreshSystemHooks) { OnboardingView() }
+        .fullScreenCover(isPresented: $showOnboarding, onDismiss: refreshSystemHooks) { FirstLaunchView(includeCheckIns: true) }
+        .fullScreenCover(isPresented: $showPlanMaker) { FirstLaunchView(includeCheckIns: false) }
         .task {
             // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
             if !onboarded && (!AppClock.isDemo || AppClock.has("-onboarding")) { showOnboarding = true }
@@ -96,7 +106,8 @@ struct RootView: View {
         case .checkIn(let from, let through):
             logRequest = nil
             showSettings = false
-            if from == through {
+            // One night opens Log a drink, unless the plan has rules to ask about too.
+            if from == through && PlanRecordStore.checkInRules(PlanRecordStore.current(records)?.plan).isEmpty {
                 logRequest = LogRequest(day: from)
             } else {
                 checkIn = CheckInRequest(from: from, through: through)

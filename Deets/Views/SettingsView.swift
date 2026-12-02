@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Query private var plans: [YearPlan]
     @Query(sort: \Entry.loggedAt, order: .reverse) private var entries: [Entry]
     @Query private var overrides: [UsualOverride]
+    @Query private var records: [PlanRecord]
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("showWHO") private var showWHO = true
     @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
@@ -20,6 +21,8 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var editingUsual: UsualEdit?
     @FocusState private var planFocused: Bool
+    @State private var confirmStop = false
+    var onMakePlan: () -> Void = {}
 
     private var year: Int { AppClock.today.year }
     private var units: VolumeUnit { VolumeUnit(rawValue: unitsRaw) ?? .oz }
@@ -40,6 +43,24 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.ink)
 
                 group("Plan") {
+                    if let current = PlanRecordStore.current(records) {
+                        row(current.plan.kindTitle) {
+                            Text("since \(current.plan.start.shortTitle)").foregroundStyle(Theme.muted)
+                        }
+                        Button(action: onMakePlan) {
+                            row("Make a new plan") { chevron }
+                        }
+                        .buttonStyle(.plain)
+                        Button { confirmStop = true } label: {
+                            row("Stop following this plan") { EmptyView() }
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button(action: onMakePlan) {
+                            row("Make a plan") { chevron }
+                        }
+                        .buttonStyle(.plain)
+                    }
                     row("\(String(year)) plan") {
                         TextField("250", text: $planText)
                             .keyboardType(.decimalPad)
@@ -135,6 +156,14 @@ struct SettingsView: View {
         .fileExporter(isPresented: $exporting, document: CSVDocument(text: Exporter.csv(entries)),
                       contentType: .commaSeparatedText, defaultFilename: "deets-export") { _ in }
         .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
+        .confirmationDialog("Stop following this plan?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("Stop following it", role: .destructive) {
+                for r in records { context.delete(r) }
+                try? context.save()
+            }
+        } message: {
+            Text("Today goes back to your \(String(year)) plan. Everything you’ve logged stays.")
+        }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -199,29 +228,14 @@ struct SettingsView: View {
 
     private func handleImport(_ result: Result<URL, Error>) {
         do {
-            let url = try result.get()
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
-            let drinks = try DrinkControlImport.parse(text)
-            let existing = Set(entries.map(\.importKey))
-            var added = 0
-            for drink in drinks where !existing.contains(drink.sourceKey) {
-                context.insert(Entry(day: drink.day, recipe: drink.recipe, count: drink.count,
-                                     importKey: drink.sourceKey, loggedAt: drink.day.date))
-                added += 1
-            }
-            try context.save()
-            let total = drinks.reduce(0) { $0 + $1.standardDrinks }
-            if added == drinks.count {
-                message = "Imported \(added) entries (\(Format.amount(total)) standard drinks)."
+            let outcome = try HistoryImport.run(try result.get(), existing: entries, context: context)
+            if outcome.added == outcome.found {
+                message = "Imported \(outcome.added) entries (\(Format.amount(outcome.standardDrinks)) standard drinks)."
             } else {
-                message = "Imported \(added) new entries. \(drinks.count - added) were already in Deets."
+                message = "Imported \(outcome.added) new entries. \(outcome.found - outcome.added) were already in Deets."
             }
-        } catch DrinkControlImport.Failure.missingColumns(let columns) {
-            message = "That file doesn't look like a DrinkControl export (it's missing \(columns.joined(separator: ", ")))."
         } catch {
-            message = "Couldn't import that file: \(error.localizedDescription)"
+            message = error.localizedDescription
         }
     }
 }

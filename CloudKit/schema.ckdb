@@ -64,3 +64,44 @@ DEFINE SCHEMA
         GRANT CREATE TO "_icloud",
         GRANT READ TO "_world"
     );
+
+    RECORD TYPE CD_PlanRecord (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "CD_answersData"         BYTES,
+        "CD_answersData_ckAsset" ASSET,
+        "CD_createdAt"           TIMESTAMP,
+        "CD_entityName"          STRING,
+        "CD_kindRaw"             STRING,
+        "CD_kindRaw_ckAsset"     ASSET,
+        "CD_planData"            BYTES,
+        "CD_planData_ckAsset"    ASSET,
+        "CD_want"                STRING,
+        "CD_want_ckAsset"        ASSET,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_RuleCheck (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "CD_answer"          INT64,
+        "CD_dayKey"          STRING,
+        "CD_dayKey_ckAsset"  ASSET,
+        "CD_entityName"      STRING,
+        "CD_rule"            STRING,
+        "CD_rule_ckAsset"    ASSET,
+        "CD_updatedAt"       TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
