@@ -1,12 +1,12 @@
 name: CI
 
-# Pushes to main: test the core logic on Linux (cheap), then build the app and run the screenshot
-# test on a Mac, then ship a TestFlight build. macOS minutes count 10x against a private repo's
-# free allowance, so other branches only run when started by hand (Actions > CI > Run workflow;
-# tick "Upload to TestFlight" to ship from that branch too).
+# Every push tests the core logic on Linux (cheap). Pushes to main also build the app and run the
+# screenshot test on a Mac, then ship a TestFlight build. macOS minutes count 10x against a private
+# repo's free allowance, so other branches only use a Mac when started by hand (Actions > CI > Run
+# workflow; tick "Upload to TestFlight" to ship from that branch too).
 on:
   push:
-    branches: [main]
+    branches-ignore: [ci-screenshots]
   workflow_dispatch:
     inputs:
       testflight:
@@ -30,6 +30,7 @@ jobs:
   ios:
     name: Build, UI test and screenshots (iOS simulator)
     needs: core
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 45
     permissions:
@@ -60,6 +61,16 @@ jobs:
             -resultBundlePath build/Tests.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*Deets|Test Case|TEST|BUILD" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild.log
+      - name: Build with the newest Xcode (as TestFlight does)
+        run: |
+          set -o pipefail
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
+          echo "Using $XCODE"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild build \
+            -project Deets.xcodeproj -scheme Deets -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/newest \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/newest.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build/newest.log
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,444 @@
+import Foundation
+
+// The plans people make at first launch (or later from Settings): either a step-by-step change
+// or a set of rules. Both answer the same two questions for any day: how much the plan allows,
+// and whether it's meant to be dry. Everything here is pure and tested on Linux.
+
+extension Day {
+    /// 0 = Monday … 6 = Sunday.
+    public var mondayIndex: Int { (weekday + 5) % 7 }
+}
+
+/// A typical week of drinking, Monday first, in standard drinks per day.
+public struct TypicalWeek: Codable, Equatable, Sendable {
+    public var days: [Double]
+
+    public init(_ days: [Double]) {
+        var d = Array(days.prefix(7))
+        while d.count < 7 { d.append(0) }
+        self.days = d.map { max(0, $0) }
+    }
+
+    public var total: Double { days.reduce(0, +) }
+    public var biggest: Double { days.max() ?? 0 }
+    public var dryDays: Int { days.filter { $0 == 0 }.count }
+    /// An average drinking day: what a day they don't drink on today counts as if a plan opens it up.
+    public var averageDrinkingDay: Double {
+        let n = days.filter { $0 > 0 }.count
+        return n == 0 ? 0 : total / Double(n)
+    }
+
+    /// A week spread from a weekly total: Friday and Saturday carry a little more, Sunday is dry.
+    public static func spread(weekly: Double) -> TypicalWeek {
+        let weights: [Double] = [1, 1, 1, 1, 1.4, 1.4, 0]
+        let sum = weights.reduce(0, +)
+        return TypicalWeek(weights.map { weekly * $0 / sum })
+    }
+}
+
+/// A time they tend to drink more: Christmas week, a lake trip, football Sundays.
+public struct Occasion: Codable, Equatable, Hashable, Sendable {
+    public var name: String
+    public var from: Day
+    public var to: Day
+    /// How much more than a usual day, e.g. 1.7 for 70% more.
+    public var multiplier: Double
+
+    public init(name: String, from: Day, to: Day, multiplier: Double) {
+        self.name = name
+        self.from = from
+        self.to = to
+        self.multiplier = max(1, multiplier)
+    }
+
+    public func contains(_ day: Day) -> Bool { day >= from && day <= to }
+
+    /// The biggest multiplier among the occasions covering `day` (1 when none do).
+    public static func multiplier(on day: Day, in occasions: [Occasion]) -> Double {
+        occasions.filter { $0.contains(day) }.map(\.multiplier).max() ?? 1
+    }
+}
+
+/// How long a stage takes. The pace slider runs gentle (6 months) to quick (1 week).
+public enum Pace {
+    /// Weeks, by index: 1 week … 6 months.
+    public static let spans = [1, 2, 3, 4, 6, 8, 10, 13, 17, 26]
+    public static let spanNames = ["1 week", "2 weeks", "3 weeks", "1 month", "6 weeks", "2 months",
+                                   "10 weeks", "3 months", "4 months", "6 months"]
+    public static let words = ["Quick", "Quick", "Brisk", "Steady", "Steady", "Easy", "Easy", "Easy", "Gentle", "Gentle"]
+    /// The default stage: a month.
+    public static let defaultIndex = 3
+    /// The quickest stage allowed before they've talked to a doctor about withdrawal: a month.
+    public static let gentleMinimumIndex = 3
+}
+
+// MARK: - Step by step
+
+/// One change at a time: dry days first, then the biggest day, then the weekly amount.
+///
+/// - The goal is the week they'll have at the end. Dry days take whole days out (days they keep dry
+///   today first, then midweek); the biggest-day limit trims big days; `scale` is "less on drinking
+///   days". Nothing moves onto other days, so more dry days or a lower limit only ever mean less.
+/// - Each stage has its own length (a pace). The plan is the stages added up, so every pace moves
+///   the end date. A stage whose goal is where they are today still keeps its time and holds steady.
+/// - Within a stage the change starts right away and steps evenly: dry days one at a time, the
+///   others every two weeks (weekly in stages shorter than a month).
+/// - Special occasions keep their bump in the plan, scaled by `occasionKeep` (1 = as usual).
+public struct StagedPlan: Codable, Equatable, Sendable {
+    public var start: Day
+    public var now: TypicalWeek
+    public var occasions: [Occasion]
+    public var dryGoal: Int
+    public var biggestGoal: Double
+    public var scale: Double
+    /// Pace index for each stage, in order: dry days, biggest day, drinks a week.
+    public var paces: [Int]
+    public var occasionKeep: Double
+    /// True after a yes to the safety question: no stage quicker than a month.
+    public var gentleOnly: Bool
+
+    public init(start: Day, now: TypicalWeek, occasions: [Occasion] = [], dryGoal: Int, biggestGoal: Double,
+                weeklyGoal: Double, paces: [Int] = [Pace.defaultIndex, Pace.defaultIndex, Pace.defaultIndex],
+                occasionKeep: Double = 1, gentleOnly: Bool = false) {
+        self.start = start
+        self.now = now
+        self.occasions = occasions
+        self.dryGoal = min(7, max(0, dryGoal))
+        self.biggestGoal = max(1, min(biggestGoal, max(1, now.biggest)))
+        self.paces = paces
+        self.occasionKeep = min(1, max(0, occasionKeep))
+        self.gentleOnly = gentleOnly
+        self.scale = 1
+        self.scale = scaleFor(weeklyTotal: weeklyGoal)
+    }
+
+    static let maxScale = 20.0
+    static let midweekFirst = [2, 0, 3, 1, 6, 5, 4]
+
+    /// Which days are dry for a given count: today's dry days first, then midweek.
+    func dryDaySet(_ count: Int) -> Set<Int> {
+        let order = (0..<7).filter { now.days[$0] == 0 } + StagedPlan.midweekFirst.filter { now.days[$0] > 0 }
+        return Set(order.prefix(max(0, count)))
+    }
+
+    public func week(dryDays: Int, cap: Double, scale: Double) -> [Double] {
+        let dry = dryDaySet(dryDays)
+        let avg = now.averageDrinkingDay
+        return (0..<7).map { i in dry.contains(i) ? 0 : min((now.days[i] == 0 ? avg : now.days[i]) * scale, cap) }
+    }
+
+    public var goalWeek: [Double] { week(dryDays: dryGoal, cap: biggestGoal, scale: scale) }
+    public var goalTotal: Double { goalWeek.reduce(0, +) }
+
+    /// The most a week can hold with the current dry days and limit.
+    public var roomLeft: Double { week(dryDays: dryGoal, cap: biggestGoal, scale: StagedPlan.maxScale).reduce(0, +) }
+
+    /// The scale that gives a weekly total (halving the interval; the total only grows with scale).
+    public func scaleFor(weeklyTotal target: Double, dryDays: Int? = nil, cap: Double? = nil) -> Double {
+        let d = dryDays ?? dryGoal, c = cap ?? biggestGoal
+        let total = { (s: Double) in self.week(dryDays: d, cap: c, scale: s).reduce(0, +) }
+        if total(StagedPlan.maxScale) <= target { return StagedPlan.maxScale }
+        var lo = 0.0, hi = StagedPlan.maxScale
+        for _ in 0..<60 {
+            let mid = (lo + hi) / 2
+            if total(mid) < target { lo = mid } else { hi = mid }
+        }
+        return (lo + hi) / 2
+    }
+
+    // MARK: Goal buttons
+
+    public var canAddDryDay: Bool { dryGoal < 7 }
+    public var canRemoveDryDay: Bool { dryGoal > 0 }
+    public var canRaiseBiggest: Bool {
+        let left = (0..<7).filter { goalWeek[$0] > 0 }.map { (now.days[$0] == 0 ? now.averageDrinkingDay : now.days[$0]) * scale }.max() ?? 0
+        return biggestGoal + 1 <= now.biggest + 0.001 && biggestGoal < left
+    }
+    public var canLowerBiggest: Bool { biggestGoal > 1 && goalTotal > 0.05 }
+    public var canAddWeekly: Bool { goalTotal < now.total - 0.05 && roomLeft > goalTotal + 0.05 }
+    public var canRemoveWeekly: Bool { goalTotal > 0.05 }
+
+    public mutating func addWeekly(_ delta: Double) {
+        scale = scaleFor(weeklyTotal: max(0, min(now.total, goalTotal + delta)))
+    }
+
+    /// A note when dry days and the limit cap the weekly amount, so the + button isn't a mystery.
+    public var limitNote: String? {
+        guard goalTotal < now.total - 0.05, roomLeft <= goalTotal + 0.05 else { return nil }
+        let days = dryGoal == 1 ? "1 dry day" : "\(dryGoal) dry days"
+        return "With \(days) and no day over \(Format.plain(biggestGoal)), a week can’t go above \(Format.amount(roomLeft)). For more room, raise the biggest day or take away a dry day."
+    }
+
+    // MARK: Timeline
+
+    public struct Stage: Equatable, Sendable {
+        public let startWeek: Int
+        public let weeks: Int
+        public let steps: Int
+        public let changes: Bool
+    }
+
+    public var effectivePaces: [Int] {
+        paces.map { max(gentleOnly ? Pace.gentleMinimumIndex : 0, min(Pace.spans.count - 1, $0)) }
+    }
+
+    public var stages: [Stage] {
+        var t = 0
+        let p = effectivePaces
+        let changes = [dryGoal != now.dryDays, biggestGoal < now.biggest - 0.05, abs(scale - 1) > 0.001]
+        return (0..<3).map { i in
+            let weeks = Pace.spans[p[i]]
+            let steps = i == 0 ? abs(dryGoal - now.dryDays) : max(1, Int((Double(weeks) / Double(weeks >= 4 ? 2 : 1)).rounded()))
+            defer { t += weeks }
+            return Stage(startWeek: t, weeks: weeks, steps: steps, changes: changes[i])
+        }
+    }
+
+    public var totalWeeks: Int { stages.reduce(0) { $0 + $1.weeks } }
+    public var endDay: Day { start.adding(days: totalWeeks * 7) }
+
+    /// How far along a stage is in week `w`: 0 before it starts, 1 once its last step is taken.
+    func progress(_ s: Stage, week w: Int) -> Double {
+        if s.steps == 0 { return 1 }
+        if w < s.startWeek { return 0 }
+        let k = min(s.steps, Int(Double((w - s.startWeek) * s.steps) / Double(s.weeks)) + 1)
+        return Double(k) / Double(s.steps)
+    }
+
+    /// The planned week, `w` weeks after the start (the goal week once the plan is over).
+    public func week(at w: Int) -> [Double] {
+        let st = stages
+        let pd = progress(st[0], week: w), pb = progress(st[1], week: w), pw = progress(st[2], week: w)
+        let dry = now.dryDays + Int((Double(dryGoal - now.dryDays) * pd).rounded())
+        return week(dryDays: dry, cap: now.biggest + (biggestGoal - now.biggest) * pb, scale: 1 + (scale - 1) * pw)
+    }
+
+    /// What the plan allows on a day (nil before it starts). Occasions keep part of their bump.
+    public func allowance(on day: Day) -> Double? {
+        guard day >= start else { return nil }
+        let w = start.days(to: day) / 7
+        let base = week(at: w)[day.mondayIndex]
+        let m = Occasion.multiplier(on: day, in: occasions)
+        return base * (1 + (m - 1) * occasionKeep)
+    }
+
+    /// What today's pace means for a day: their typical week, with the usual occasion bumps.
+    public func usual(on day: Day) -> Double {
+        now.days[day.mondayIndex] * Occasion.multiplier(on: day, in: occasions)
+    }
+
+    public func isPlannedDry(on day: Day) -> Bool {
+        guard day >= start else { return false }
+        return week(at: start.days(to: day) / 7)[day.mondayIndex] == 0
+    }
+
+    /// Dry days a week the plan asks for in the week containing `day`.
+    public func dryDaysPlanned(weekOf day: Day) -> Int {
+        guard day >= start else { return now.dryDays }
+        return week(at: start.days(to: day) / 7).filter { $0 == 0 }.count
+    }
+
+    /// Plan and today's-pace totals from the start through the end date.
+    public var totals: (plan: Double, pace: Double) {
+        var plan = 0.0, pace = 0.0
+        var d = start
+        while d < endDay {
+            plan += allowance(on: d) ?? 0
+            pace += usual(on: d)
+            d = d.adding(days: 1)
+        }
+        return (plan, pace)
+    }
+
+    public struct Step: Equatable, Sendable {
+        public let start: Day
+        public let weekly: Double
+        public let dryDays: Int
+        public let biggest: Double
+    }
+
+    /// Every change in the planned week, in order.
+    public var steps: [Step] {
+        var out: [Step] = []
+        var last = ""
+        for w in 0...totalWeeks {
+            let wk = week(at: w)
+            let key = "\(Format.amount(wk.reduce(0, +)))|\(wk.filter { $0 == 0 }.count)|\(Format.amount(wk.max() ?? 0))"
+            if key != last {
+                out.append(Step(start: start.adding(days: w * 7), weekly: wk.reduce(0, +), dryDays: wk.filter { $0 == 0 }.count, biggest: wk.max() ?? 0))
+                last = key
+            }
+        }
+        return out
+    }
+}
+
+// MARK: - Rules
+
+/// A dry stretch from a custom rule, like Lent.
+public struct DryStretch: Codable, Equatable, Hashable, Sendable {
+    public var name: String
+    public var from: Day
+    public var to: Day
+    public init(name: String, from: Day, to: Day) {
+        self.name = name
+        self.from = from
+        self.to = to
+    }
+}
+
+/// A rule the calendar can't show, and how it's kept track of.
+public struct HabitRule: Codable, Equatable, Hashable, Sendable {
+    public enum Tracking: String, Codable, Sendable {
+        /// Checked against the times drinks are logged.
+        case logTimes
+        /// A quick yes or no in the bedtime check-in.
+        case checkIn
+    }
+    public var text: String
+    public var tracking: Tracking
+
+    public init(text: String, tracking: Tracking) {
+        self.text = text
+        self.tracking = tracking
+    }
+
+    public var howTracked: String {
+        switch tracking {
+        case .logTimes: return "Checked from the times you log"
+        case .checkIn: return "A quick yes or no in your bedtime check-in"
+        }
+    }
+}
+
+/// Clear lines to live by: dry weekdays, dry weeks each month, dry months, dry stretches and a
+/// daily limit. Only the rules decide which days are dry; a day the rules leave open counts as a
+/// usual day for them (their average drinking day if they don't drink on it today).
+public struct RulesPlan: Codable, Equatable, Sendable {
+    public var start: Day
+    public var now: TypicalWeek
+    public var occasions: [Occasion]
+    /// 0 = Monday … 6 = Sunday.
+    public var dryWeekdays: Set<Int>
+    /// 0 none, 1 the first full week, 2 the first and third full weeks.
+    public var dryWeeksPerMonth: Int
+    /// 1 = January … 12 = December.
+    public var dryMonths: Set<Int>
+    public var stretches: [DryStretch]
+    public var dailyLimit: Double?
+    public var occasionsBend: Bool
+    public var habits: [HabitRule]
+
+    public init(start: Day, now: TypicalWeek, occasions: [Occasion] = [], dryWeekdays: Set<Int>, dryWeeksPerMonth: Int,
+                dryMonths: Set<Int>, stretches: [DryStretch] = [], dailyLimit: Double? = nil, occasionsBend: Bool = true,
+                habits: [HabitRule] = []) {
+        self.start = start
+        self.now = now
+        self.occasions = occasions
+        self.dryWeekdays = dryWeekdays
+        self.dryWeeksPerMonth = min(2, max(0, dryWeeksPerMonth))
+        self.dryMonths = dryMonths
+        self.stretches = stretches
+        self.dailyLimit = dailyLimit
+        self.occasionsBend = occasionsBend
+        self.habits = habits
+    }
+
+    /// Monday that starts the month's first full week (the first Monday on or after the 1st).
+    static func firstFullWeek(year: Int, month: Int) -> Day {
+        let first = Day(year: year, month: month, day: 1)
+        return first.adding(days: (7 - first.mondayIndex) % 7)
+    }
+
+    /// Whether the rules make `day` dry (before any occasion bends them).
+    public func ruleSaysDry(_ day: Day) -> Bool {
+        if dryWeekdays.contains(day.mondayIndex) || dryMonths.contains(day.month) { return true }
+        if stretches.contains(where: { day >= $0.from && day <= $0.to }) { return true }
+        if dryWeeksPerMonth > 0 {
+            let first = RulesPlan.firstFullWeek(year: day.year, month: day.month)
+            for k in 0..<dryWeeksPerMonth {
+                let s = first.adding(days: 14 * k)
+                if day >= s && day < s.adding(days: 7) { return true }
+            }
+        }
+        return false
+    }
+
+    public func isPlannedDry(on day: Day) -> Bool {
+        guard day >= start else { return false }
+        if occasionsBend && occasions.contains(where: { $0.contains(day) }) { return false }
+        return ruleSaysDry(day)
+    }
+
+    public func allowance(on day: Day) -> Double? {
+        guard day >= start else { return nil }
+        if isPlannedDry(on: day) { return 0 }
+        let base = now.days[day.mondayIndex] == 0 ? now.averageDrinkingDay : now.days[day.mondayIndex]
+        let usual = base * Occasion.multiplier(on: day, in: occasions)
+        return dailyLimit.map { min(usual, $0) } ?? usual
+    }
+
+    public func usual(on day: Day) -> Double {
+        now.days[day.mondayIndex] * Occasion.multiplier(on: day, in: occasions)
+    }
+
+    /// Totals for the year from the start: drinks on the rules, at today's pace, and dry days.
+    public var yearTotals: (plan: Double, pace: Double, dryDays: Int, dryNow: Int) {
+        var plan = 0.0, pace = 0.0, dry = 0, dryNow = 0
+        for i in 0..<365 {
+            let d = start.adding(days: i)
+            plan += allowance(on: d) ?? 0
+            pace += usual(on: d)
+            if isPlannedDry(on: d) { dry += 1 }
+            if now.days[d.mondayIndex] == 0 { dryNow += 1 }
+        }
+        return (plan, pace, dry, dryNow)
+    }
+}
+
+// MARK: - Either kind
+
+public enum DrinkingPlan: Codable, Equatable, Sendable {
+    case steps(StagedPlan)
+    case rules(RulesPlan)
+
+    public var start: Day {
+        switch self {
+        case .steps(let p): return p.start
+        case .rules(let p): return p.start
+        }
+    }
+
+    public var now: TypicalWeek {
+        switch self {
+        case .steps(let p): return p.now
+        case .rules(let p): return p.now
+        }
+    }
+
+    public func allowance(on day: Day) -> Double? {
+        switch self {
+        case .steps(let p): return p.allowance(on: day)
+        case .rules(let p): return p.allowance(on: day)
+        }
+    }
+
+    public func isPlannedDry(on day: Day) -> Bool {
+        switch self {
+        case .steps(let p): return p.isPlannedDry(on: day)
+        case .rules(let p): return p.isPlannedDry(on: day)
+        }
+    }
+
+    /// The plan's allowance over a range of days (days before the plan count at `before` per day).
+    public func allowance(from a: Day, through b: Day, before: Double) -> Double {
+        guard a <= b else { return 0 }
+        var total = 0.0
+        var d = a
+        while d <= b {
+            total += allowance(on: d) ?? before
+            d = d.adding(days: 1)
+        }
+        return total
+    }
+}
