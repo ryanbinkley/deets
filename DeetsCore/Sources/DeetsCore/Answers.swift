@@ -267,7 +267,7 @@ public enum AnswerReader {
         var s = "It sounds like you drink \(how), mostly \(kindName)"
         if p.biggerNightsPerMonth > 0 { s += ", with a bigger night now and then" }
         if !p.occasions.isEmpty {
-            s += ", and more around " + p.occasions.map { $0.name.prefix(1).lowercased() + $0.name.dropFirst() }.joined(separator: " and ")
+            s += ", and more around " + PlanSuggestion.list(p.occasions.map { PlanSuggestion.lowerFirst($0.name) })
         }
         return s + "."
     }

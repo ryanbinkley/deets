@@ -154,7 +154,9 @@ final class ScreenshotTests: XCTestCase {
         tap(app, "Next", snap: snaps ? "11-standard-drink" : nil)
         for i in 0..<6 { tap(app, "Next", snap: snaps && i == 0 ? "12-question" : nil) }
         tap(app, "That’s about right", snap: snaps ? "13-heard" : nil, timeout: 15)
-        tap(app, "I haven’t", snap: snaps ? "14-past-data" : nil)
+        // Demo data already has history, so past data offers Next; a new phone says "I haven’t".
+        let haveNot = app.buttons["I haven’t"].firstMatch
+        tap(app, haveNot.waitForExistence(timeout: 3) ? "I haven’t" : "Next", snap: snaps ? "14-past-data" : nil)
         tap(app, "Next")
         tap(app, "Next", snap: snaps ? "15-why" : nil)
     }
