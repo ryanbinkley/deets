@@ -42,8 +42,8 @@ public enum PlanSuggestion {
     public static func rules(now: TypicalWeek, occasions: [Occasion], start: Day) -> RulesPlan {
         let today = Set((0..<7).filter { now.days[$0] == 0 })
         var dry = today
-        for i in StagedPlan.midweekFirst where dry.count < 2 { dry.insert(i) }
-        if dry == today && dry.count <= 4, let i = StagedPlan.midweekFirst.first(where: { !dry.contains($0) }) { dry.insert(i) }
+        for i in TypicalWeek.midweekFirst where dry.count < 2 { dry.insert(i) }
+        if dry == today && dry.count <= 4, let i = TypicalWeek.midweekFirst.first(where: { !dry.contains($0) }) { dry.insert(i) }
         return RulesPlan(start: start, now: now, occasions: occasions, dryWeekdays: dry, dryWeeksPerMonth: 1,
                          dryMonths: [1], occasionsBend: true)
     }

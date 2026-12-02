@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Step-by-step plans wait for you: a finished week only moves the plan on to its next week if it
 /// came in at or under what the plan allowed (as displayed); otherwise the plan holds that week
-/// for another week. Future weeks move on one at a time. Rules plans don't move, so they're used as is.
+/// for another week. Future weeks move on one at a time. Rules and steady plans don't move, so they're used as is.
 public struct PlanTracker: Sendable {
     public let plan: DrinkingPlan
     public let today: Day
@@ -52,6 +52,8 @@ public struct PlanTracker: Sendable {
             return p.allowance(planWeek: planWeek(calendarWeek: p.start.days(to: day) / 7), on: day)
         case .rules(let r):
             return r.allowance(on: day)
+        case .steady(let s):
+            return s.allowance(on: day)
         }
     }
 
@@ -62,6 +64,8 @@ public struct PlanTracker: Sendable {
             return p.week(at: planWeek(calendarWeek: p.start.days(to: day) / 7))[day.mondayIndex] == 0
         case .rules(let r):
             return r.isPlannedDry(on: day)
+        case .steady(let s):
+            return s.isPlannedDry(on: day)
         }
     }
 

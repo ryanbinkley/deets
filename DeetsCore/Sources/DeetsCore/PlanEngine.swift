@@ -60,6 +60,38 @@ public struct TypicalWeek: Codable, Equatable, Sendable {
         return TypicalWeek(shape.map { $0 * weekly / s })
     }
 
+    static let maxScale = 20.0
+    /// Which days go dry first when adding dry days: midweek, then the start of the week, then the weekend.
+    static let midweekFirst = [2, 0, 3, 1, 6, 5, 4]
+
+    /// Which days are dry for a given count: today's dry days first, then midweek.
+    func dryDaySet(_ count: Int) -> Set<Int> {
+        let order = (0..<7).filter { days[$0] == 0 } + TypicalWeek.midweekFirst.filter { days[$0] > 0 }
+        return Set(order.prefix(max(0, count)))
+    }
+
+    /// This week with `dryDays` dry days, every drinking day times `scale`, and no day over `cap`.
+    /// A day they don't drink on today that opens up counts as an average drinking day.
+    public func shaped(dryDays: Int, cap: Double = .infinity, scale: Double) -> [Double] {
+        let dry = dryDaySet(dryDays)
+        let avg = averageDrinkingDay
+        return (0..<7).map { i in dry.contains(i) ? 0 : min((days[i] == 0 ? avg : days[i]) * scale, cap) }
+    }
+
+    /// The scale that makes the shaped week add up to `target` (halving the interval; the total only
+    /// grows with scale). When the dry days and cap can't hold that much, the smallest scale that
+    /// fills the room, so a looser cap later gives back only what it held back.
+    public func scale(toTotal target: Double, dryDays: Int, cap: Double = .infinity) -> Double {
+        let total = { (s: Double) in self.shaped(dryDays: dryDays, cap: cap, scale: s).reduce(0, +) }
+        let goal = min(target, total(TypicalWeek.maxScale) - 1e-9)
+        var lo = 0.0, hi = TypicalWeek.maxScale
+        for _ in 0..<60 {
+            let mid = (lo + hi) / 2
+            if total(mid) < goal { lo = mid } else { hi = mid }
+        }
+        return hi
+    }
+
     /// A week spread from a weekly total: Friday and Saturday carry a little more, Sunday is dry.
     public static func spread(weekly: Double) -> TypicalWeek {
         let weights: [Double] = [1, 1, 1, 1, 1.4, 1.4, 0]
@@ -151,19 +183,11 @@ public struct StagedPlan: Codable, Equatable, Sendable {
         self.scale = scaleFor(weeklyTotal: weeklyGoal)
     }
 
-    static let maxScale = 20.0
-    static let midweekFirst = [2, 0, 3, 1, 6, 5, 4]
-
-    /// Which days are dry for a given count: today's dry days first, then midweek.
-    func dryDaySet(_ count: Int) -> Set<Int> {
-        let order = (0..<7).filter { now.days[$0] == 0 } + StagedPlan.midweekFirst.filter { now.days[$0] > 0 }
-        return Set(order.prefix(max(0, count)))
-    }
+    static let maxScale = TypicalWeek.maxScale
+    static let midweekFirst = TypicalWeek.midweekFirst
 
     public func week(dryDays: Int, cap: Double, scale: Double) -> [Double] {
-        let dry = dryDaySet(dryDays)
-        let avg = now.averageDrinkingDay
-        return (0..<7).map { i in dry.contains(i) ? 0 : min((now.days[i] == 0 ? avg : now.days[i]) * scale, cap) }
+        now.shaped(dryDays: dryDays, cap: cap, scale: scale)
     }
 
     public var goalWeek: [Double] { week(dryDays: dryGoal, cap: biggestGoal, scale: scale) }
@@ -176,15 +200,7 @@ public struct StagedPlan: Codable, Equatable, Sendable {
     /// When the dry days and limit can't hold that much, the smallest scale that fills the room, so a
     /// looser limit later gives back only the drinks it was holding back.
     public func scaleFor(weeklyTotal target: Double, dryDays: Int? = nil, cap: Double? = nil) -> Double {
-        let d = dryDays ?? dryGoal, c = cap ?? biggestGoal
-        let total = { (s: Double) in self.week(dryDays: d, cap: c, scale: s).reduce(0, +) }
-        let goal = min(target, total(StagedPlan.maxScale) - 1e-9)
-        var lo = 0.0, hi = StagedPlan.maxScale
-        for _ in 0..<60 {
-            let mid = (lo + hi) / 2
-            if total(mid) < goal { lo = mid } else { hi = mid }
-        }
-        return hi
+        now.scale(toTotal: target, dryDays: dryDays ?? dryGoal, cap: cap ?? biggestGoal)
     }
 
     // MARK: Goal buttons
@@ -447,16 +463,67 @@ public struct RulesPlan: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Either kind
+// MARK: - Keep it steady
+
+/// No change: their usual week is the line to stay at or under. It starts as our best guess (from
+/// their history or their answers) and they correct it: drinks a week in half drinks, dry days one
+/// at a time. Special occasions keep their usual bump.
+public struct SteadyPlan: Codable, Equatable, Sendable {
+    public var start: Day
+    /// The week we guessed.
+    public var guess: TypicalWeek
+    public var occasions: [Occasion]
+    public var dryDays: Int
+    public var scale: Double
+
+    public init(start: Day, guess: TypicalWeek, occasions: [Occasion] = []) {
+        self.start = start
+        self.guess = guess
+        self.occasions = occasions
+        self.dryDays = guess.dryDays
+        self.scale = 1
+    }
+
+    /// Their usual week, as corrected.
+    public var week: [Double] { guess.shaped(dryDays: dryDays, scale: scale) }
+    public var usual: TypicalWeek { TypicalWeek(week) }
+    public var weekly: Double { week.reduce(0, +) }
+
+    public var canAddDryDay: Bool { dryDays < 7 }
+    public var canRemoveDryDay: Bool { dryDays > 0 }
+    public var canAddWeekly: Bool { guess.shaped(dryDays: dryDays, scale: TypicalWeek.maxScale).reduce(0, +) > weekly + 0.05 }
+    public var canRemoveWeekly: Bool { weekly > 0.05 }
+    public mutating func stepWeekly(up: Bool) { scale = guess.scale(toTotal: weekly.nextHalf(up: up), dryDays: dryDays) }
+
+    public func allowance(on day: Day) -> Double? {
+        guard day >= start else { return nil }
+        return week[day.mondayIndex] * Occasion.multiplier(on: day, in: occasions)
+    }
+
+    public func isPlannedDry(on day: Day) -> Bool { day >= start && week[day.mondayIndex] == 0 }
+
+    /// The running total over `days` days from the start, day by day.
+    public func runningTotal(days: Int) -> [Double] {
+        var total = 0.0
+        return (0..<max(0, days)).map { (i: Int) -> Double in
+            total += allowance(on: start.adding(days: i)) ?? 0
+            return total
+        }
+    }
+}
+
+// MARK: - Any kind
 
 public enum DrinkingPlan: Codable, Equatable, Sendable {
     case steps(StagedPlan)
     case rules(RulesPlan)
+    case steady(SteadyPlan)
 
     public var start: Day {
         switch self {
         case .steps(let p): return p.start
         case .rules(let p): return p.start
+        case .steady(let p): return p.start
         }
     }
 
@@ -464,6 +531,7 @@ public enum DrinkingPlan: Codable, Equatable, Sendable {
         switch self {
         case .steps(let p): return p.now
         case .rules(let p): return p.now
+        case .steady(let p): return p.usual
         }
     }
 
@@ -471,6 +539,7 @@ public enum DrinkingPlan: Codable, Equatable, Sendable {
         switch self {
         case .steps(let p): return p.allowance(on: day)
         case .rules(let p): return p.allowance(on: day)
+        case .steady(let p): return p.allowance(on: day)
         }
     }
 
@@ -478,6 +547,7 @@ public enum DrinkingPlan: Codable, Equatable, Sendable {
         switch self {
         case .steps(let p): return p.isPlannedDry(on: day)
         case .rules(let p): return p.isPlannedDry(on: day)
+        case .steady(let p): return p.isPlannedDry(on: day)
         }
     }
 

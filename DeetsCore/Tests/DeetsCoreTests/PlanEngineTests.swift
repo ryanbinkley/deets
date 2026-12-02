@@ -271,6 +271,47 @@ final class LightDrinkerTests: XCTestCase {
     }
 }
 
+/// Keep it steady: one line, their usual week, corrected in half drinks and whole dry days.
+final class SteadyPlanTests: XCTestCase {
+    let start = Day(year: 2026, month: 12, day: 2)
+    let guess = TypicalWeek([2, 2, 0, 2, 3, 4, 0])
+
+    func testStartsAtTheGuess() {
+        let p = SteadyPlan(start: start, guess: guess)
+        XCTAssertEqual(p.weekly, 13, accuracy: 0.001)
+        XCTAssertEqual(p.dryDays, 2)
+        XCTAssertEqual(p.allowance(on: start.adding(days: 3))!, guess.days[start.adding(days: 3).mondayIndex], accuracy: 0.001)
+        XCTAssertNil(p.allowance(on: start.adding(days: -1)))
+        XCTAssertEqual(p.runningTotal(days: 7).last!, 13, accuracy: 0.001)
+    }
+
+    func testCorrectingTheGuess() {
+        var p = SteadyPlan(start: start, guess: guess)
+        p.stepWeekly(up: true)
+        XCTAssertEqual(p.weekly, 13.5, accuracy: 0.01)
+        for _ in 0..<10 { p.stepWeekly(up: true) }
+        XCTAssertEqual(p.weekly, 18.5, accuracy: 0.01)   // no fixed limit above the guess
+        p = SteadyPlan(start: start, guess: guess)
+        p.stepWeekly(up: false)
+        XCTAssertEqual(p.weekly, 12.5, accuracy: 0.01)
+        p.dryDays = 3
+        XCTAssertEqual(p.week.filter { $0 == 0 }.count, 3)
+        XCTAssertLessThan(p.weekly, 12.5)
+    }
+
+    func testOccasionsKeepTheirBumpAndItsAPlanLikeAnyOther() throws {
+        let xmas = Occasion(name: "Christmas week", from: Day(year: 2026, month: 12, day: 20), to: Day(year: 2027, month: 1, day: 1), multiplier: 1.5)
+        let p = SteadyPlan(start: start, guess: guess, occasions: [xmas])
+        let friday = Day(year: 2026, month: 12, day: 25)
+        XCTAssertEqual(p.allowance(on: friday)!, 3 * 1.5, accuracy: 0.001)
+        let plan = DrinkingPlan.steady(p)
+        XCTAssertEqual(try JSONDecoder().decode(DrinkingPlan.self, from: JSONEncoder().encode(plan)), plan)
+        let t = PlanTracker(plan: plan, totals: DayTotals([]), today: start.adding(days: 10))
+        XCTAssertNil(t.progress)
+        XCTAssertTrue(t.isPlannedDry(on: Day(year: 2026, month: 12, day: 9)))   // a Wednesday
+    }
+}
+
 /// The plan waits when a week goes over.
 final class PlanTrackerTests: XCTestCase {
     func plan() -> StagedPlan {

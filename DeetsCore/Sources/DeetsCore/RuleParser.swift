@@ -76,7 +76,7 @@ public enum RuleParser {
         if !daysChanged, let m = match("\\b(\\w+) (dry|sober|alcohol-free) days?\\b", s), let n = number(m[1]) {
             let count = min(7, n)
             var keep = Array(p.dryWeekdays.sorted().prefix(count))
-            for i in StagedPlan.midweekFirst where keep.count < count && !keep.contains(i) { keep.append(i) }
+            for i in TypicalWeek.midweekFirst where keep.count < count && !keep.contains(i) { keep.append(i) }
             p.dryWeekdays = Set(keep)
             said.append(count == 1 ? "1 dry day every week" : "\(count) dry days every week")
         }
