@@ -46,9 +46,9 @@ struct TrendsView: View {
                     Text("projected").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
                 }
                 .padding(.top, 10)
-                Text(scrubDay.map { readout(t, day: $0) } ?? "At your last 13 weeks’ pace of \(String(format: "%.1f", t.weeklyPace)) a week, you’ll finish the year \(Format.whole(Double(abs(diff)))) \(diff > 0 ? "over" : "under") your plan.")
-                    .font(.system(size: 13, weight: scrubDay == nil ? .light : .regular))
-                    .foregroundStyle(scrubDay == nil ? Theme.muted : Theme.ink)
+                Text("At your last 13 weeks’ pace of \(String(format: "%.1f", t.weeklyPace)) a week, you’ll finish the year \(Format.whole(Double(abs(diff)))) \(diff > 0 ? "over" : "under") your plan.")
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(Theme.muted)
                     .lineSpacing(3)
                     .padding(.top, 8)
 
@@ -84,15 +84,26 @@ struct TrendsView: View {
     }
 }
 
-/// "Mar 14: 42.5 so far, plan 48", or ahead of today, what the projection says.
-private func readout(_ t: TrendSummary, day: Int) -> String {
-    let date = Day(year: t.year, month: 1, day: 1).adding(days: day - 1).shortTitle
-    let plan = t.annualPlan * Double(day) / Double(t.daysInYear)
-    if day <= t.daily.count {
-        let actual = t.daily.prefix(day).reduce(0, +)
-        return "\(date): \(Format.amount(actual)) so far, plan \(Format.amount(plan))"
+/// What the running-total chart shows for the day under a finger: the date, the total so far (or,
+/// ahead of today, the projection) and the plan.
+private struct ScrubReadout: View {
+    let trend: TrendSummary
+    let day: Int
+
+    var body: some View {
+        let t = trend
+        let date = Day(year: t.year, month: 1, day: 1).adding(days: day - 1).shortTitle
+        let plan = t.annualPlan * Double(day) / Double(t.daysInYear)
+        let isPast = day <= t.daily.count
+        let actual: String = isPast ? Format.amount(t.daily.prefix(day).reduce(0, +)) : "about " + Format.whole(projected(t, day: day))
+        VStack(alignment: .leading, spacing: 2) {
+            Text(date).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink)
+            Text("\(actual) \(isPast ? "so far" : "projected")").font(.system(size: 12)).foregroundStyle(Theme.accent)
+            Text("\(isPast ? Format.amount(plan) : Format.whole(plan)) plan").font(.system(size: 12, weight: .light)).foregroundStyle(Theme.ink)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
-    return "\(date): about \(Format.whole(projected(t, day: day))) projected, plan \(Format.whole(plan))"
 }
 
 /// The projection line's value on a day after today.
@@ -219,8 +230,9 @@ private struct YearChart: View {
                 if let day = scrubDay {
                     Canvas { ctx, _ in
                         let x = layout.x(day: Double(day))
+                        // Starts below the readout in the top-left corner, so it never runs through it.
                         var rule = Path()
-                        rule.move(to: CGPoint(x: x, y: 4))
+                        rule.move(to: CGPoint(x: x, y: x < 110 ? 52 : 4))
                         rule.addLine(to: CGPoint(x: x, y: layout.baseline))
                         ctx.stroke(rule, with: .color(Theme.muted), lineWidth: 0.75)
                         let plan = trend.annualPlan * Double(day) / Double(trend.daysInYear)
@@ -238,6 +250,10 @@ private struct YearChart: View {
                         }
                     }
                     .allowsHitTesting(false)
+                    // In the empty corner above the lines, so nothing else on the screen moves.
+                    ScrubReadout(trend: trend, day: day)
+                        .padding(.top, 2)
+                        .allowsHitTesting(false)
                 }
             }
             .contentShape(Rectangle())
