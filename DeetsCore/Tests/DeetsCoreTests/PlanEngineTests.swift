@@ -314,6 +314,40 @@ final class SteadyPlanTests: XCTestCase {
     }
 }
 
+/// Before someone starts tracking, Trends counts their usual week, so the year doesn't start at zero.
+final class EstimateTests: XCTestCase {
+    func testANewUsersYearStartsFromTheirUsualWeek() {
+        let today = Day(year: 2026, month: 3, day: 1)
+        let plan = DrinkingPlan.steady(SteadyPlan(start: today, guess: TypicalWeek(Array(repeating: 1, count: 7))))
+        let logged = DayTotals([])
+        let e = plan.estimate(totals: logged, today: today)!
+        XCTAssertEqual(e.before, today)
+        let t = TrendSummary(totals: logged, annualPlan: 300, year: 2026, today: today, estimate: e)
+        XCTAssertEqual(t.estimatedDays, 59)
+        XCTAssertEqual(t.yearToDate, 59, accuracy: 0.001)
+        XCTAssertEqual(t.weeklyPace, 7, accuracy: 0.01)
+        XCTAssertEqual(t.projectedYearEnd, 365, accuracy: 1.5)
+        XCTAssertEqual(t.dryDays, 0)
+        XCTAssertEqual(t.trackedDays, 0)
+        XCTAssertTrue(t.weeks.first { !$0.isFuture }!.isEstimated)
+        XCTAssertNil(t.changeVsLastYear)
+        // Logged days always win over the estimate.
+        let withLog = TrendSummary(totals: DayTotals([(today, 3.0)]), annualPlan: 300, year: 2026, today: today, estimate: e)
+        XCTAssertEqual(withLog.yearToDate, 62, accuracy: 0.001)
+        // Someone who's logged since last year gets no estimate.
+        XCTAssertNil(plan.estimate(totals: DayTotals([(Day(year: 2025, month: 6, day: 1), 2.0)]), today: today))
+    }
+
+    func testTheReaderFindsAmountsInHowOften() {
+        var a = Answers()
+        a.frequency = "Most days, three glasses of wine with dinner. Never on Sundays."
+        a.favorite = "Red wine."
+        let p = AnswerReader.read(a, today: Day(year: 2026, month: 12, day: 1))
+        XCTAssertEqual(p.days[0].counts[.wine], 3)
+        XCTAssertEqual(p.days[6].total, 0)
+    }
+}
+
 /// The plan waits when a week goes over.
 final class PlanTrackerTests: XCTestCase {
     func plan() -> StagedPlan {

@@ -13,6 +13,20 @@ public struct TrendSummary: Sendable {
         public let isFuture: Bool
         /// Average of this and up to three earlier weeks (nil for future weeks).
         public let average: Double?
+        /// Some of the week is our estimate from before they started tracking.
+        public let isEstimated: Bool
+    }
+
+    /// What we think they drank before they started tracking, so a new year doesn't start from zero.
+    public struct Estimate: Sendable {
+        /// Estimated standard drinks for days before `before` (days on or after it are ignored).
+        public let totals: DayTotals
+        /// The first tracked day.
+        public let before: Day
+        public init(totals: DayTotals, before: Day) {
+            self.totals = totals
+            self.before = before
+        }
     }
 
     public let year: Int
@@ -36,15 +50,27 @@ public struct TrendSummary: Sendable {
     public let longestDryRun: Int
     /// Change against the same stretch of last year (-0.38 = 38% less); nil without last year's data.
     public let changeVsLastYear: Double?
+    /// How many days from January 1 are our estimate rather than their log.
+    public let estimatedDays: Int
 
     public var projectedDifference: Double { projectedYearEnd - annualPlan }
 
-    public init(totals: DayTotals, annualPlan: Double, year: Int, today: Day) {
+    /// With an `estimate`, days before tracking started count at the estimate: in the running total,
+    /// the weeks and the 13-week pace. Dry days, dry runs and last year's comparison stay logged-only.
+    public init(totals logged: DayTotals, annualPlan: Double, year: Int, today: Day, estimate: Estimate? = nil) {
+        let totals: DayTotals
+        if let e = estimate {
+            totals = DayTotals(logged.byDay.map { ($0.key, $0.value) }
+                + e.totals.byDay.filter { $0.key < e.before && logged[$0.key] == 0 }.map { ($0.key, $0.value) })
+        } else {
+            totals = logged
+        }
         let n = Day.daysInYear(year)
         let jan1 = Day(year: year, month: 1, day: 1)
         let current = year == today.year
         let finished = year < today.year ? n : (current ? today.dayOfYear - 1 : 0)
         let counted = finished + (current && totals[today] > 0 ? 1 : 0)
+        let estimated = estimate.map { min(counted, max(0, jan1.days(to: $0.before))) } ?? 0
 
         var values: [Double] = []
         values.reserveCapacity(counted)
@@ -83,11 +109,12 @@ public struct TrendSummary: Sendable {
                 if recent.count > 4 { recent.removeFirst() }
                 average = recent.reduce(0, +) / Double(recent.count)
             }
-            built.append(Week(start: start, offset: offset, amount: amount, isFuture: future, average: average))
+            built.append(Week(start: start, offset: offset, amount: amount, isFuture: future, average: average,
+                              isEstimated: !future && max(offset, 0) < estimated))
         }
 
         var startIndex = finished
-        if let first = totals.firstDay {
+        if let first = logged.firstDay {
             startIndex = min(max(0, jan1.days(to: first)), finished)
         }
         var dry = 0, run = 0, best = 0
@@ -105,8 +132,8 @@ public struct TrendSummary: Sendable {
 
         var change: Double? = nil
         let lastJan1 = Day(year: year - 1, month: 1, day: 1)
-        if counted > 0, let first = totals.firstDay, first <= lastJan1.adding(days: 31) {
-            let last = totals.sum(from: lastJan1, through: lastJan1.adding(days: counted - 1))
+        if counted > 0, estimated == 0, let first = logged.firstDay, first <= lastJan1.adding(days: 31) {
+            let last = logged.sum(from: lastJan1, through: lastJan1.adding(days: counted - 1))
             if last > 0 { change = ytd / last - 1 }
         }
 
@@ -125,6 +152,7 @@ public struct TrendSummary: Sendable {
         self.dryDays = dry
         self.longestDryRun = best
         self.changeVsLastYear = change
+        self.estimatedDays = estimated
     }
 }
 
@@ -234,6 +262,8 @@ public struct YearChartLayout: Sendable {
     public let current: Point?
     public let labels: [ChartLabel]
     public let monthCenters: [Double]
+    /// `actual[0...estimatedPoints]` is our estimate from before they started tracking.
+    public let estimatedPoints: Int
     let days: Double
     let plotHeight: Double
     let top: Double
@@ -254,6 +284,7 @@ public struct YearChartLayout: Sendable {
         self.days = n
         self.plotHeight = h
         self.top = top
+        self.estimatedPoints = t.estimatedDays
         func x(_ day: Double) -> Double { day / n * pw }
         func y(_ v: Double) -> Double { b - v / top * h }
 
@@ -385,6 +416,7 @@ public struct WeeklyChartLayout: Sendable {
     public struct Bar: Equatable, Sendable {
         public let frame: Rect
         public let isOver: Bool
+        public let isEstimated: Bool
     }
     public let plotWidth: Double
     public let baseline: Double
@@ -410,7 +442,7 @@ public struct WeeklyChartLayout: Sendable {
             let x = min(max(0, center(w) - bw / 2), pw - bw)
             let barTop = y(w.amount)
             return Bar(frame: Rect(x: x, y: barTop, width: bw, height: b - barTop),
-                       isOver: Format.isOver(w.amount, plan: t.weeklyPlan))
+                       isOver: Format.isOver(w.amount, plan: t.weeklyPlan), isEstimated: w.isEstimated)
         }
         self.average = past.compactMap { w in w.average.map { Point(center(w), y($0)) } }
         self.planY = y(t.weeklyPlan)

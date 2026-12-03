@@ -191,11 +191,13 @@ public enum AnswerReader {
     }
 
     public static func read(_ a: Answers, today: Day) -> DrinkingProfile {
-        let kinds = kinds(in: a.favorite + " " + a.average)
+        // "How often, and how much?" now carries the usual amounts; older answers had a separate average.
+        let usual = a.frequency + " " + a.average
+        let kinds = kinds(in: a.favorite + " " + usual)
         let main = kinds.first ?? .wine
         let second = kinds.dropFirst().first
-        let drinkDays = drinkingDays(a.frequency + " " + a.average)
-        let nums = numbers(in: a.average).filter { $0 >= 1 && $0 <= 8 }
+        let drinkDays = drinkingDays(usual)
+        let nums = numbers(in: usual).filter { $0 >= 1 && $0 <= 8 }
         let perDay = nums.isEmpty ? 2 : max(1, Int((Double(nums.prefix(2).reduce(0, +)) / Double(min(2, nums.count))).rounded()))
 
         var days = drinkDays.map { $0 ? DayDrinks([main: perDay]) : DayDrinks() }

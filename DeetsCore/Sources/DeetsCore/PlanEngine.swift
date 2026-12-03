@@ -537,6 +537,31 @@ public enum DrinkingPlan: Codable, Equatable, Sendable {
         }
     }
 
+    /// The times they drink more, from their answers.
+    public var occasions: [Occasion] {
+        switch self {
+        case .steps(let p): return p.occasions
+        case .rules(let p): return p.occasions
+        case .steady(let p): return p.occasions
+        }
+    }
+
+    /// Their usual week (with its occasion bumps) for the days before they started tracking: from the
+    /// 13 weeks before today (or January 1, if that's earlier) up to their first log or the plan's
+    /// start, whichever came first. Nil when tracking reaches back that far already.
+    public func estimate(totals: DayTotals, today: Day) -> TrendSummary.Estimate? {
+        let tracking = [totals.firstDay, start].compactMap { $0 }.min() ?? start
+        let from = min(Day(year: today.year, month: 1, day: 1), today.adding(days: -91))
+        guard tracking > from else { return nil }
+        var pairs: [(Day, Double)] = []
+        var d = from
+        while d < tracking {
+            pairs.append((d, now.days[d.mondayIndex] * Occasion.multiplier(on: d, in: occasions)))
+            d = d.adding(days: 1)
+        }
+        return TrendSummary.Estimate(totals: DayTotals(pairs), before: tracking)
+    }
+
     public func allowance(on day: Day) -> Double? {
         switch self {
         case .steps(let p): return p.allowance(on: day)
