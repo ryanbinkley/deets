@@ -37,7 +37,7 @@ struct RulesAdjustScreen: View {
                         .padding(.bottom, 24)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                PrimaryButton(title: "Start with these rules") {
+                PrimaryButton(title: model.editing ? "Save changes" : "Start with these rules") {
                     ruleFocused = false
                     onStart()
                 }

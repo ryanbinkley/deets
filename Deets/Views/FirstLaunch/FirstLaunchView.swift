@@ -13,6 +13,11 @@ struct FirstLaunchView: View {
         _model = State(initialValue: FirstLaunchModel(today: AppClock.today, includeCheckIns: includeCheckIns))
     }
 
+    /// Adjusting the plan they have: opens on its adjuster, and Back leads to choosing another kind.
+    init(editing plan: DrinkingPlan, answers: Answers) {
+        _model = State(initialValue: FirstLaunchModel(today: AppClock.today, editing: plan, answers: answers))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             FlowHeader(progress: model.progress, onBack: model.canGoBack ? { model.back() } : nil,
@@ -31,7 +36,6 @@ struct FirstLaunchView: View {
     @ViewBuilder private var screen: some View {
         switch model.step {
         case .drink: StandardDrinkScreen(model: model)
-        case .testing: TestingConsentScreen(model: model)
         case .ask(let i): QuestionScreen(model: model, index: i)
         case .heard: HeardScreen(model: model)
         case .pastData: PastDataScreen(model: model)
@@ -63,7 +67,7 @@ struct FirstLaunchView: View {
         if let plan {
             PlanRecordStore.save(plan, want: model.want, answers: model.answers, context: context)
         }
-        if Testing.shares {
+        if Testing.shares && !model.editing {
             TesterUploads.enqueue(model.log(chosen: plan))
             Task { await TesterUploads.shared.flush() }
         }

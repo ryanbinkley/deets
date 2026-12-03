@@ -10,6 +10,7 @@ struct TodayPlanBlocks: View {
     let totals: DayTotals
     let checks: [RuleCheck]
     let today: Day
+    var onAdjust: () -> Void = {}
 
     var body: some View {
         let t = PlanToday(plan: plan, totals: totals, today: today)
@@ -30,11 +31,19 @@ struct TodayPlanBlocks: View {
                 }
             }
             Spacer(minLength: 16)
-            switch plan {
-            case .steps(let p): StepBlock(plan: p, today: t, now: today)
-            case .rules(let r): RulesBlock(rules: r, today: today, checks: checks)
-            case .steady(let p): SteadyBlock(plan: p, today: t, now: today)
+            // Tap the plan to adjust it.
+            Button(action: onAdjust) {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch plan {
+                    case .steps(let p): StepBlock(plan: p, today: t, now: today)
+                    case .rules(let r): RulesBlock(rules: r, today: today, checks: checks)
+                    case .steady(let p): SteadyBlock(plan: p, today: t, now: today)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("Adjust your plan")
             Spacer(minLength: 16)
             PeriodBlock(title: "Since \(plan.start.shortTitle)", note: t.sinceNote, window: t.sinceStart, numberSize: 44) {
                 EmptyView()

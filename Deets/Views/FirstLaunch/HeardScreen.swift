@@ -53,11 +53,11 @@ struct HeardScreen: View {
         }
     }
 
-    /// While testing, a tester who chose to share is reminded that a copy goes to the developer.
+    /// In testing builds, the note that a copy goes to the developer; once released, that they stay put.
     private var readingNote: String {
         let who = Reader.usesAppleIntelligence ? "Apple Intelligence is reading your answers on your iPhone." : "Reading your answers on your iPhone."
         if Testing.shares {
-            return who + " Because you’re helping test Deets, a copy goes to its developer to improve how it reads them."
+            return who + " While Deets is in testing, your answers and how Deets reads them are shared with its developer to improve the app."
         }
         return who + " They don’t leave it."
     }

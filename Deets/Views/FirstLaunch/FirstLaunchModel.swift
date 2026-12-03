@@ -3,7 +3,7 @@ import SwiftData
 import DeetsCore
 
 enum FirstLaunchStep: Hashable {
-    case drink, testing, ask(Int), heard, pastData, safety, safetyInfo, approach
+    case drink, ask(Int), heard, pastData, safety, safetyInfo, approach
     case planType, planSummary, planAdjust, rulesSummary, rulesAdjust, steadyAdjust, checkIns
 }
 
@@ -49,11 +49,43 @@ final class FirstLaunchModel {
 
     let today: Day
     let includeCheckIns: Bool
+    /// Adjusting a plan they already have, rather than a first launch.
+    let editing: Bool
+    /// When adjusting: the week and occasions the plan was made from.
+    var base: TypicalWeek?
+    var baseOccasions: [Occasion]?
 
     init(today: Day, includeCheckIns: Bool) {
         self.today = today
         self.includeCheckIns = includeCheckIns
+        self.editing = false
         if AppClock.has("-sampleAnswers") { answers = FirstLaunchModel.sampleAnswers }
+    }
+
+    /// Opens straight on the adjuster for their plan as it is; Back leads to choosing another kind.
+    init(today: Day, editing plan: DrinkingPlan, answers: Answers) {
+        self.today = today
+        self.includeCheckIns = false
+        self.editing = true
+        self.answers = answers
+        self.base = plan.now
+        self.baseOccasions = plan.occasions
+        switch plan {
+        case .steps(let p):
+            staged = p
+            approach = .steps
+            safetyYes = p.gentleOnly
+            step = .planAdjust
+        case .rules(let r):
+            rules = r
+            approach = .rules
+            step = .rulesAdjust
+        case .steady(let s):
+            steady = s
+            approach = .steady
+            step = .steadyAdjust
+        }
+        trail = [.approach]
     }
 
     var canGoBack: Bool { !trail.isEmpty }
@@ -72,7 +104,6 @@ final class FirstLaunchModel {
         let position: Double
         switch step {
         case .drink: position = 1
-        case .testing: position = 1.5
         case .ask(let i): position = i <= 4 ? Double(i + 2) : Double(i + 4)
         case .heard: position = 7
         case .pastData: position = 8
@@ -87,8 +118,8 @@ final class FirstLaunchModel {
     }
 
     /// Their current week: logged history when they brought some, otherwise what they told us.
-    var now: TypicalWeek { history ?? profile?.week ?? TypicalWeek.spread(weekly: 14) }
-    var occasions: [Occasion] { profile?.occasions ?? [] }
+    var now: TypicalWeek { base ?? history ?? profile?.week ?? TypicalWeek.spread(weekly: 14) }
+    var occasions: [Occasion] { baseOccasions ?? profile?.occasions ?? [] }
     /// "You want to sleep better…", from their own answer to "Why are you tracking?" (asked after the reading).
     var want: String { AnswerReader.want(from: answers.why) }
 

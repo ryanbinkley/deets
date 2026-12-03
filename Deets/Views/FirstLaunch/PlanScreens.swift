@@ -106,7 +106,7 @@ struct PlanAdjustScreen: View {
                         .padding(.top, 16)
                         .padding(.bottom, 24)
                 }
-                PrimaryButton(title: "Start this plan", action: onStart)
+                PrimaryButton(title: model.editing ? "Save changes" : "Start this plan", action: onStart)
                     .padding(.horizontal, 24)
                     .padding(.top, 8)
                     .padding(.bottom, 12)

@@ -12,6 +12,7 @@ struct TodayView: View {
     let onLog: () -> Void
     let onSettings: () -> Void
     let onMakePlan: () -> Void
+    var onAdjustPlan: () -> Void = {}
 
     var body: some View {
         let today = AppClock.today
@@ -38,7 +39,8 @@ struct TodayView: View {
 
             Spacer(minLength: 16)
             if let current = PlanRecordStore.current(records) {
-                TodayPlanBlocks(plan: current.plan, record: current.record, totals: totals, checks: checks, today: today)
+                TodayPlanBlocks(plan: current.plan, record: current.record, totals: totals, checks: checks, today: today,
+                                onAdjust: onAdjustPlan)
             } else {
                 yearBlocks(s, totals: totals, scale: scale, today: today)
                 MakePlanRow(action: onMakePlan).padding(.top, 16)

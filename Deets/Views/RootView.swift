@@ -30,6 +30,9 @@ struct RootView: View {
     @State private var showOnboarding = false
     @State private var showPlanMaker = false
     @State private var planMakerAfterSettings = false
+    /// The plan being adjusted (from Today or Settings).
+    @State private var adjusting: PlanRecord?
+    @State private var adjustAfterSettings = false
     @State private var checkIn: CheckInRequest?
     @State private var toast: String?
     @State private var lastEntry: Entry?
@@ -40,7 +43,8 @@ struct RootView: View {
             TabView(selection: $tab) {
                 TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
                           onSettings: { showSettings = true },
-                          onMakePlan: { showPlanMaker = true })
+                          onMakePlan: { showPlanMaker = true },
+                          onAdjustPlan: { adjusting = PlanRecordStore.current(records)?.record })
                     .tag(AppTab.today)
                 HistoryView(onLog: { logRequest = LogRequest(day: $0) })
                     .tag(AppTab.history)
@@ -64,12 +68,19 @@ struct RootView: View {
         .sheet(isPresented: $showSettings, onDismiss: {
             // Make a plan from Settings opens once Settings has closed.
             if planMakerAfterSettings { planMakerAfterSettings = false; showPlanMaker = true }
+            if adjustAfterSettings { adjustAfterSettings = false; adjusting = PlanRecordStore.current(records)?.record }
         }) {
-            SettingsView(onMakePlan: { planMakerAfterSettings = true; showSettings = false })
+            SettingsView(onMakePlan: { planMakerAfterSettings = true; showSettings = false },
+                         onAdjustPlan: { adjustAfterSettings = true; showSettings = false })
         }
         .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
         .fullScreenCover(isPresented: $showOnboarding, onDismiss: refreshSystemHooks) { FirstLaunchView(includeCheckIns: true) }
         .fullScreenCover(isPresented: $showPlanMaker) { FirstLaunchView(includeCheckIns: false) }
+        .fullScreenCover(item: $adjusting) { record in
+            if let plan = record.plan {
+                FirstLaunchView(editing: plan, answers: record.answers)
+            }
+        }
         .task {
             // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
             if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }

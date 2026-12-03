@@ -58,16 +58,23 @@ jobs:
           kept = block.sub(lambda m: "" if m.group(1) in mine else m.group(0), current).rstrip()
           if "DEFINE SCHEMA" not in kept:
               kept = "DEFINE SCHEMA\n" + kept
+          # Custom security roles (CREATE ROLE Name;) go right after DEFINE SCHEMA, once each.
+          role = re.compile(r"^ *CREATE ROLE +([A-Za-z0-9_]+) *;", re.M)
+          have = set(role.findall(kept))
+          new_roles = [r for r in role.findall(ours) if r not in have]
+          if new_roles:
+              kept = kept.replace("DEFINE SCHEMA", "DEFINE SCHEMA\n\n" + "\n".join(f"    CREATE ROLE {r};" for r in new_roles), 1)
           merged = kept + "\n\n" + "\n".join(b.rstrip() + "\n" for b in mine.values())
           open(out, "w").write(merged)
           print("Record types to load:", ", ".join(mine))
+          print("Roles to add:", ", ".join(new_roles) or "none")
           PY
 
           xcrun cktool validate-schema "${CK[@]}" --file build/import.ckdb
           xcrun cktool import-schema "${CK[@]}" --file build/import.ckdb
           xcrun cktool export-schema "${CK[@]}" > build/after.ckdb
           echo "::group::Development schema after"; cat build/after.ckdb; echo "::endgroup::"
-          for t in $(sed -n 's/^ *RECORD TYPE \(CD_[A-Za-z]*\).*/\1/p' CloudKit/schema.ckdb); do
+          for t in $(sed -n 's/^ *RECORD TYPE \([A-Za-z_]*\).*/\1/p' CloudKit/schema.ckdb); do
             grep -q "RECORD TYPE $t" build/after.ckdb || { echo "::error::$t is missing after the import."; exit 1; }
           done
           echo "::notice::Schema loaded into Development. Next: CloudKit Console > Deets container > Deploy Schema Changes."

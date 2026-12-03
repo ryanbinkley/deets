@@ -106,6 +106,21 @@ final class ScreenshotTests: XCTestCase {
 
         finishCheckIns(app)
         snap("23-today-on-a-plan")
+
+        // Tap the plan on Today to adjust it; Back leads to choosing another kind of plan.
+        let plan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Your plan'")).firstMatch
+        if plan.waitForExistence(timeout: 3) {
+            plan.tap()
+            XCTAssertTrue(app.buttons["Save changes"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("23a-adjust-plan")
+            app.buttons["Back"].tap()
+            XCTAssertTrue(app.staticTexts["What would you like to do?"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("23b-adjust-change-kind")
+            app.buttons["Close"].tap()
+            XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 5))
+        }
     }
 
     /// The clear-rules path: a custom rule typed in plain words, a habit rule, then Today.

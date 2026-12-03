@@ -2,24 +2,18 @@ import Foundation
 import CloudKit
 import DeetsCore
 
-/// While Deets is in testing, testers can choose to share their first launch (their answers, how
-/// Deets read them, and the plan they chose) so the reading can be tuned. Only TestFlight builds ask
-/// (CI sets DeetsTestingBuild); App Store builds never do, and nothing is sent without a yes.
+/// While Deets is in testing, every tester's first launch is shared (their answers, how Deets read
+/// them, and the plan they chose) so the reading can be tuned; sharing is part of testing, and the
+/// reading screen says so. Only TestFlight builds do this (CI sets DeetsTestingBuild); App Store
+/// builds never do.
 enum Testing {
     static var isTestingBuild: Bool {
         if AppClock.isDemo { return AppClock.has("-testingBuild") }
         return (Bundle.main.object(forInfoDictionaryKey: "DeetsTestingBuild") as? String)?.uppercased() == "YES"
     }
 
-    /// 0 not asked yet, 1 share, 2 keep on the phone.
-    static let choiceKey = "testingShareChoice"
-
-    static var hasChosen: Bool { UserDefaults.standard.integer(forKey: choiceKey) != 0 }
-    static var shares: Bool { isTestingBuild && UserDefaults.standard.integer(forKey: choiceKey) == 1 }
-
-    static func choose(share: Bool) {
-        UserDefaults.standard.set(share ? 1 : 2, forKey: choiceKey)
-    }
+    /// Testing builds share every first launch.
+    static var shares: Bool { isTestingBuild }
 
     /// A random ID made on this phone, so one tester's launches can be seen together. Not their name.
     static var tester: String {
@@ -36,7 +30,7 @@ enum Testing {
     }
 }
 
-/// Shared first launches go to the app's public iCloud database (record type OnboardingLog), which only
+/// First launches go to the app's public iCloud database (record type OnboardingLog), which only
 /// the developer can read. They wait on the phone until they're sent, so none are lost while offline
 /// or before the iCloud schema is set up.
 actor TesterUploads {

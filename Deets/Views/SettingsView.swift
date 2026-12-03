@@ -23,8 +23,8 @@ struct SettingsView: View {
     @FocusState private var planFocused: Bool
     @State private var confirmStop = false
     @State private var showTesterAnswers = false
-    @AppStorage(Testing.choiceKey) private var shareChoice = 0
     var onMakePlan: () -> Void = {}
+    var onAdjustPlan: () -> Void = {}
 
     private var year: Int { AppClock.today.year }
     private var units: VolumeUnit { VolumeUnit(rawValue: unitsRaw) ?? .oz }
@@ -53,6 +53,10 @@ struct SettingsView: View {
                         row(current.plan.kindTitle) {
                             Text("since \(current.plan.start.shortTitle)").foregroundStyle(Theme.muted)
                         }
+                        Button(action: onAdjustPlan) {
+                            row("Adjust this plan") { chevron }
+                        }
+                        .buttonStyle(.plain)
                         Button(action: onMakePlan) {
                             row("Make a new plan") { chevron }
                         }
@@ -134,12 +138,7 @@ struct SettingsView: View {
 
                 if Testing.isTestingBuild {
                     group("Testing") {
-                        row("Share first-launch answers") {
-                            Toggle("Share first-launch answers", isOn: Binding(get: { shareChoice == 1 }, set: { shareChoice = $0 ? 1 : 2 }))
-                                .labelsHidden()
-                                .tint(Theme.ink)
-                        }
-                        Text("While Deets is in testing, your answers to the first-launch questions, how Deets read them and the plan you chose go to its developer, not linked to your name. Nothing else is shared.")
+                        Text("While Deets is in testing, your answers to the first-launch questions, how Deets read them and the plan you chose are shared with its developer, not linked to your name. Nothing else is shared.")
                             .font(.system(size: 12, weight: .light))
                             .foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
