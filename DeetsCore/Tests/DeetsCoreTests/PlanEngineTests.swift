@@ -348,6 +348,27 @@ final class EstimateTests: XCTestCase {
     }
 }
 
+/// A shared first launch survives the round trip through JSON, as it's stored in iCloud.
+final class OnboardingLogTests: XCTestCase {
+    func testRoundTrip() {
+        var a = Answers()
+        a.frequency = "Most days, a glass of wine."
+        a.why = "To sleep better."
+        let today = Day(year: 2026, month: 12, day: 3)
+        let profile = AnswerReader.read(a, today: today)
+        let plan = PlanSuggestion.steps(now: profile.week, occasions: profile.occasions, start: today, gentle: false)
+        let log = OnboardingLog(createdAt: Date(timeIntervalSince1970: 1_800_000_000), build: "1.0 (153)", tester: "t-1",
+                                answers: a,
+                                readings: [.init(correction: "", usedAppleIntelligence: false, profile: profile, seconds: 0.2)],
+                                nudges: -1, heard: profile, history: nil, safetyYes: false, approach: "steps",
+                                suggested: .steps(plan), chosen: .steps(plan),
+                                customRules: [.init(text: "No drinking during Lent", outcome: "Added to your plan")])
+        let back = OnboardingLog.from(json: log.json())
+        XCTAssertEqual(back, log)
+        XCTAssertTrue(log.json().contains("\"frequency\" : \"Most days, a glass of wine.\""))
+    }
+}
+
 /// The plan waits when a week goes over.
 final class PlanTrackerTests: XCTestCase {
     func plan() -> StagedPlan {
