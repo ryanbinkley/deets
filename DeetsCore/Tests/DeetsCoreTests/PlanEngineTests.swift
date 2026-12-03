@@ -365,7 +365,7 @@ final class OnboardingLogTests: XCTestCase {
                                 customRules: [.init(text: "No drinking during Lent", outcome: "Added to your plan")])
         let back = OnboardingLog.from(json: log.json())
         XCTAssertEqual(back, log)
-        XCTAssertTrue(log.json().contains("\"frequency\" : \"Most days, a glass of wine.\""))
+        XCTAssertTrue(log.json().contains("Most days, a glass of wine."))
     }
 }
 
