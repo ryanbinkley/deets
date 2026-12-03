@@ -111,12 +111,12 @@ enum AIReader {
         let session = LanguageModelSession(instructions: instructions)
         var prompt = """
             Their relationship with alcohol: \(a.relationship)
-            How often they drink: \(a.frequency)
+            How often they drink, and how much: \(a.frequency)
             Favorite drink: \(a.favorite)
-            An average day or week: \(a.average)
             What a bigger night looks like, and how often: \(a.bigger)
             When they drink more: \(a.more)
             """
+        if !a.average.isEmpty { prompt += "\nAn average day or week: \(a.average)" }
         if !a.why.isEmpty { prompt += "\nWhy they're tracking: \(a.why)" }
         if !correction.isEmpty {
             prompt += "\n\nThey said your first reading wasn't quite right. Their correction: \(correction)"

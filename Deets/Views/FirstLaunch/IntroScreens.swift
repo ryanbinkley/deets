@@ -166,12 +166,13 @@ struct QuestionScreen: View {
 
     private func next() {
         focused = false
+        // Your drinking (0–4), then what we heard; your life (5–6), then the safety question.
         switch index {
-        case ..<5: model.go(.ask(index + 1))
-        case 5:
+        case ..<4: model.go(.ask(index + 1))
+        case 4:
             model.readAnswers()
             model.go(.heard)
-        case 6: model.go(.ask(7))
+        case 5: model.go(.ask(6))
         default: model.go(.safety)
         }
     }
@@ -247,7 +248,7 @@ struct PastDataScreen: View {
                 }
             }
         } buttons: {
-            PrimaryButton(title: added ? "Next" : "I haven’t") { model.go(.ask(6)) }
+            PrimaryButton(title: added ? "Next" : "I haven’t") { model.go(.ask(5)) }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .plainText]) { result in
             add(result)

@@ -171,10 +171,10 @@ final class ScreenshotTests: XCTestCase {
         return app
     }
 
-    /// Standard drinks, the eight questions (already answered), what we heard and past data.
+    /// Standard drinks, the seven questions (already answered), what we heard and past data.
     private func answerTheQuestions(_ app: XCUIApplication, snaps: Bool = true) {
         tap(app, "Next", snap: snaps ? "11-standard-drink" : nil)
-        for i in 0..<6 { tap(app, "Next", snap: snaps && i == 0 ? "12-question" : nil) }
+        for i in 0..<5 { tap(app, "Next", snap: snaps && i == 0 ? "12-question" : nil) }
         tap(app, "That’s about right", snap: snaps ? "13-heard" : nil, timeout: 15)
         // Demo data already has history, so past data offers Next; a new phone says "I haven’t".
         let haveNot = app.buttons["I haven’t"].firstMatch

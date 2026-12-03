@@ -25,6 +25,16 @@ struct HeardScreen: View {
                         .lineSpacing(5)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
+                    // Where "a drink" stops meaning a glass or a can.
+                    HStack(alignment: .top, spacing: 8) {
+                        Circle().fill(Theme.accent).frame(width: 8, height: 8).padding(.top, 5)
+                        Text("From here on, every number is in standard drinks (10 g of alcohol each), not glasses, cans or bottles. A big glass of wine or a pint of IPA is more than one.")
+                            .font(.system(size: 14, weight: .light))
+                            .foregroundStyle(Theme.muted)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 14)
                     if model.showCorrection {
                         correction
                     } else {

@@ -12,10 +12,12 @@ struct TrendsView: View {
     @State private var scrubDay: Int?
     @State private var scrubWeek: Int?
 
-    /// The year's plan: from the drinking plan when there is one, otherwise the number set in Settings.
-    private func annualPlan(_ year: Int, totals: DayTotals, today: Day) -> Double {
+    /// The year's plan: from the drinking plan when there is one (with the estimate standing in for
+    /// the days before they started tracking), otherwise the number set in Settings.
+    private func annualPlan(_ year: Int, totals: DayTotals, estimate: TrendSummary.Estimate?, today: Day) -> Double {
         if let current = PlanRecordStore.current(records) {
-            return PlanTracker(plan: current.plan, totals: totals, today: today).yearTotal(year, totals: totals)
+            let filled = estimate?.merged(with: totals) ?? totals
+            return PlanTracker(plan: current.plan, totals: totals, today: today).yearTotal(year, totals: filled)
         }
         return PlanStore.amount(for: year, in: plans)
     }
@@ -24,8 +26,12 @@ struct TrendsView: View {
         let today = AppClock.today
         let year = today.year
         let totals = entries.totals
-        let t = TrendSummary(totals: totals, annualPlan: annualPlan(year, totals: totals, today: today),
-                             year: year, today: today)
+        // Before they started tracking, their usual week from the plan stands in, so a new year
+        // doesn't start from zero.
+        let estimate = PlanRecordStore.current(records)?.plan.estimate(totals: totals, today: today)
+        let t = TrendSummary(totals: totals, annualPlan: annualPlan(year, totals: totals, estimate: estimate, today: today),
+                             year: year, today: today, estimate: estimate)
+        let paceEstimated = t.estimatedDays > t.finishedDays - 91
         let diff = Int(t.projectedDifference.rounded())
 
         ScrollView {
@@ -46,7 +52,7 @@ struct TrendsView: View {
                     Text("projected").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
                 }
                 .padding(.top, 10)
-                Text("At your last 13 weeks’ pace of \(String(format: "%.1f", t.weeklyPace)) a week, you’ll finish the year \(Format.whole(Double(abs(diff)))) \(diff > 0 ? "over" : "under") your plan.")
+                Text("At your last 13 weeks’ pace\(paceEstimated ? " (partly estimated)" : "") of \(String(format: "%.1f", t.weeklyPace)) a week, you’ll finish the year \(Format.whole(Double(abs(diff)))) \(diff > 0 ? "over" : "under") your plan.")
                     .font(.system(size: 13, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .lineSpacing(3)
@@ -55,6 +61,13 @@ struct TrendsView: View {
                 YearChart(trend: t, scrubDay: $scrubDay)
                     .frame(height: 190)
                     .padding(.top, 14)
+                if t.estimatedDays > 0 {
+                    Text("The lighter line before \(Day(year: year, month: 1, day: 1).adding(days: t.estimatedDays).shortTitle) is our estimate from your answers, from before you started tracking.")
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
 
                 SectionLabel("Each week · \(String(year))").padding(.top, 20)
                 HStack(spacing: 14) {
@@ -95,10 +108,11 @@ private struct ScrubReadout: View {
         let date = Day(year: t.year, month: 1, day: 1).adding(days: day - 1).shortTitle
         let plan = t.annualPlan * Double(day) / Double(t.daysInYear)
         let isPast = day <= t.daily.count
-        let actual: String = isPast ? Format.amount(t.daily.prefix(day).reduce(0, +)) : "about " + Format.whole(projected(t, day: day))
+        let estimated = day <= t.estimatedDays
+        let actual: String = isPast ? (estimated ? "about " : "") + Format.amount(t.daily.prefix(day).reduce(0, +)) : "about " + Format.whole(projected(t, day: day))
         VStack(alignment: .leading, spacing: 2) {
             Text(date).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink)
-            Text("\(actual) \(isPast ? "so far" : "projected")").font(.system(size: 12)).foregroundStyle(Theme.accent)
+            Text("\(actual) \(isPast ? (estimated ? "so far, estimated" : "so far") : "projected")").font(.system(size: 12)).foregroundStyle(Theme.accent)
             Text("\(isPast ? Format.amount(plan) : Format.whole(plan)) plan").font(.system(size: 12, weight: .light)).foregroundStyle(Theme.ink)
         }
         .fixedSize()
@@ -202,8 +216,15 @@ private struct YearChart: View {
                     ctx.stroke(Path(Segment(DeetsCore.Point(0, layout.baseline + 0.5), DeetsCore.Point(layout.plotWidth, layout.baseline + 0.5))),
                                with: .color(Theme.line), lineWidth: 1)
                     ctx.stroke(Path(layout.planLine), with: .color(Theme.ink), style: Theme.planStroke)
-                    ctx.stroke(Path(polyline: layout.actual), with: .color(Theme.accent),
-                               style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    // Our estimate from before they started tracking is drawn lighter.
+                    let line = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+                    let split = min(layout.estimatedPoints, layout.actual.count - 1)
+                    if split > 0 {
+                        ctx.stroke(Path(polyline: Array(layout.actual[0...split])), with: .color(Theme.accent.opacity(0.35)), style: line)
+                        ctx.stroke(Path(polyline: Array(layout.actual[split...])), with: .color(Theme.accent), style: line)
+                    } else {
+                        ctx.stroke(Path(polyline: layout.actual), with: .color(Theme.accent), style: line)
+                    }
                     if let p = layout.projection {
                         ctx.stroke(Path(p), with: .color(Theme.accent), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 4]))
                     }
@@ -318,7 +339,7 @@ private struct WeeklyChart: View {
                     ctx.stroke(hLine(layout.planY), with: .color(Theme.ink), style: Theme.planStroke)
                     for bar in layout.bars {
                         let r = CGRect(x: bar.frame.x, y: bar.frame.y, width: bar.frame.width, height: bar.frame.height)
-                        ctx.fill(Path(r), with: .color(bar.isOver ? Theme.accent : Theme.dot))
+                        ctx.fill(Path(r), with: .color((bar.isOver ? Theme.accent : Theme.dot).opacity(bar.isEstimated ? 0.4 : 1)))
                     }
                     ctx.stroke(Path(polyline: layout.average), with: .color(Theme.ink),
                                style: StrokeStyle(lineWidth: 1.25, lineJoin: .round))
@@ -363,7 +384,9 @@ private struct WeekCallout: View {
     let plan: Double
 
     var body: some View {
-        let amount: String = week.isFuture ? "not yet" : week.amount > 0 ? "\(Format.amount(week.amount)) drinks" : "dry week"
+        let amount: String = week.isFuture ? "not yet"
+            : week.isEstimated ? "about \(Format.amount(week.amount)), estimated"
+            : week.amount > 0 ? "\(Format.amount(week.amount)) drinks" : "dry week"
         HStack(spacing: 6) {
             Text("Week of \(week.start.shortTitle)").font(.system(size: 12, weight: .light))
             Text(amount).font(.system(size: 12, weight: .medium))

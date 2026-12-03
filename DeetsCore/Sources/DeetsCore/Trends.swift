@@ -27,6 +27,12 @@ public struct TrendSummary: Sendable {
             self.totals = totals
             self.before = before
         }
+
+        /// The logged days, with the estimate filling the untracked days before `before`.
+        public func merged(with logged: DayTotals) -> DayTotals {
+            DayTotals(logged.byDay.map { ($0.key, $0.value) }
+                + totals.byDay.filter { $0.key < before && logged[$0.key] == 0 }.map { ($0.key, $0.value) })
+        }
     }
 
     public let year: Int
@@ -58,13 +64,7 @@ public struct TrendSummary: Sendable {
     /// With an `estimate`, days before tracking started count at the estimate: in the running total,
     /// the weeks and the 13-week pace. Dry days, dry runs and last year's comparison stay logged-only.
     public init(totals logged: DayTotals, annualPlan: Double, year: Int, today: Day, estimate: Estimate? = nil) {
-        let totals: DayTotals
-        if let e = estimate {
-            totals = DayTotals(logged.byDay.map { ($0.key, $0.value) }
-                + e.totals.byDay.filter { $0.key < e.before && logged[$0.key] == 0 }.map { ($0.key, $0.value) })
-        } else {
-            totals = logged
-        }
+        let totals = estimate?.merged(with: logged) ?? logged
         let n = Day.daysInYear(year)
         let jan1 = Day(year: year, month: 1, day: 1)
         let current = year == today.year

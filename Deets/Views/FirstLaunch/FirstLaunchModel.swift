@@ -66,17 +66,17 @@ final class FirstLaunchModel {
         let position: Double
         switch step {
         case .drink: position = 1
-        case .ask(let i): position = i <= 5 ? Double(i + 2) : Double(i + 4)
-        case .heard: position = 8
-        case .pastData: position = 9
-        case .safety, .safetyInfo: position = 12
-        case .approach: position = 13
-        case .planType, .rulesSummary: position = 14
-        case .planSummary, .rulesAdjust, .steadyAdjust: position = 15
-        case .planAdjust: position = 16
-        case .checkIns: position = 17
+        case .ask(let i): position = i <= 4 ? Double(i + 2) : Double(i + 4)
+        case .heard: position = 7
+        case .pastData: position = 8
+        case .safety, .safetyInfo: position = 11
+        case .approach: position = 12
+        case .planType, .rulesSummary: position = 13
+        case .planSummary, .rulesAdjust, .steadyAdjust: position = 14
+        case .planAdjust: position = 15
+        case .checkIns: position = 16
         }
-        return position / 17
+        return position / 16
     }
 
     /// Their current week: logged history when they brought some, otherwise what they told us.
@@ -142,9 +142,8 @@ final class FirstLaunchModel {
     static let sampleAnswers: Answers = {
         var a = Answers()
         a.relationship = "It’s how I unwind after work. I enjoy it, but lately it feels more like a habit than a choice."
-        a.frequency = "Most days. Never on Sundays."
+        a.frequency = "Most days, a glass of wine with dinner. Friday is beers with friends, usually a couple. Never on Sundays."
         a.favorite = "Red wine. Beer when I’m out with friends."
-        a.average = "A glass of wine with dinner. Friday is beers with friends, usually a couple."
         a.bigger = "Dinner parties, once or twice a month. Four or five glasses."
         a.more = "The holidays with family, especially Christmas week. Two weeks at the lake every July."
         a.effects = "Mostly fine. But I sleep worse and I’m slow in the mornings."
@@ -164,12 +163,10 @@ struct Question {
     static let all: [Question] = [
         Question(section: "Your drinking", text: "Describe your relationship with alcohol.", hint: "There are no wrong answers.",
                  example: "I enjoy a drink to relax, but lately it feels more like a habit than a choice.", keyPath: \.relationship),
-        Question(section: "Your drinking", text: "Do you drink every day, every week, or less often?", hint: "Roughly is fine.",
-                 example: "Most weekdays, and both nights of the weekend.", keyPath: \.frequency),
+        Question(section: "Your drinking", text: "How often do you drink, and how much?", hint: "Roughly is fine: which days, and how many.",
+                 example: "Two beers after work most weekdays. A bottle of wine with friends on Saturday.", keyPath: \.frequency),
         Question(section: "Your drinking", text: "What’s your favorite drink?", hint: "And anything else you often have.",
                  example: "IPA. A margarita when we go out.", keyPath: \.favorite),
-        Question(section: "Your drinking", text: "Describe an average day or week.", hint: "What you have, and when.",
-                 example: "Two beers after work most days. A bottle of wine with friends on Saturday.", keyPath: \.average),
         Question(section: "Your drinking", text: "What does a bigger night look like, and how often?", hint: "A party, a dinner out, a long game.",
                  example: "Weddings and birthdays, a few times a year. Six or seven drinks.", keyPath: \.bigger),
         Question(section: "Your drinking", text: "When do you tend to drink more?",
