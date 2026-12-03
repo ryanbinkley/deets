@@ -7,6 +7,10 @@ DEETS_BUNDLE_ID = Com.ryanbinkley.deets
 // Push environment for CloudKit's sync notifications. CI's TestFlight build sets it to production.
 DEETS_APS_ENVIRONMENT = development
 
+// Testing builds ask testers whether to share their first-launch answers. CI's TestFlight build sets
+// it to YES; set it to NO there when Deets goes to the App Store.
+DEETS_TESTING = NO
+
 // The provisioning profile for manual signing. Empty means Xcode picks one (automatic signing);
 // CI's TestFlight build sets it to the App Store profile it creates.
 DEETS_PROFILE =

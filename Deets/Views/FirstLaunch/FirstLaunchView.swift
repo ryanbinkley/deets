@@ -31,6 +31,7 @@ struct FirstLaunchView: View {
     @ViewBuilder private var screen: some View {
         switch model.step {
         case .drink: StandardDrinkScreen(model: model)
+        case .testing: TestingConsentScreen(model: model)
         case .ask(let i): QuestionScreen(model: model, index: i)
         case .heard: HeardScreen(model: model)
         case .pastData: PastDataScreen(model: model)
@@ -61,6 +62,10 @@ struct FirstLaunchView: View {
         }
         if let plan {
             PlanRecordStore.save(plan, want: model.want, answers: model.answers, context: context)
+        }
+        if Testing.shares {
+            TesterUploads.enqueue(model.log(chosen: plan))
+            Task { await TesterUploads.shared.flush() }
         }
         if model.includeCheckIns {
             model.go(.checkIns)

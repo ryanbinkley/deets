@@ -42,6 +42,8 @@ targets:
         UIBackgroundModes: [remote-notification]
         # Keep the approved look when built with the iOS 26 SDK (no Liquid Glass bars for now).
         UIDesignRequiresCompatibility: true
+        # YES in TestFlight builds: testers are asked whether to share their first launch (see TesterLog.swift).
+        DeetsTestingBuild: $(DEETS_TESTING)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DEETS_BUNDLE_ID)

@@ -75,6 +75,8 @@ struct RootView: View {
             if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
+            // Shared first launches that couldn't be sent yet (testing builds only).
+            Task { await TesterUploads.shared.flush() }
         }
         .task(id: toast) {
             guard toast != nil else { return }

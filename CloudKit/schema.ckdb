@@ -1,5 +1,8 @@
 DEFINE SCHEMA
 
+    // Only the developer reads what testers share (see docs/TESTER_ANSWERS.md).
+    CREATE ROLE DeetsDeveloper;
+
     RECORD TYPE CD_Entry (
         "___createTime" TIMESTAMP,
         "___createdBy"  REFERENCE,
@@ -104,4 +107,22 @@ DEFINE SCHEMA
         GRANT WRITE TO "_creator",
         GRANT CREATE TO "_icloud",
         GRANT READ TO "_world"
+    );
+
+    // Public database: first launches testers chose to share (testing builds only).
+    RECORD TYPE OnboardingLog (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "build"         STRING,
+        "createdAt"     TIMESTAMP QUERYABLE SORTABLE,
+        "payload"       STRING,
+        "tester"        STRING QUERYABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_creator",
+        GRANT READ TO "DeetsDeveloper"
     );

@@ -13,9 +13,7 @@ struct HeardScreen: View {
                 if model.reading || model.profile == nil {
                     ReadingIndicator()
                         .padding(.top, 18)
-                    Text(Reader.usesAppleIntelligence
-                         ? "Apple Intelligence is reading your answers on your iPhone. They don’t leave it."
-                         : "Reading your answers. They don’t leave your iPhone.")
+                    Text(readingNote)
                         .font(.system(size: 15, weight: .light))
                         .foregroundStyle(Theme.muted)
                         .padding(.top, 12)
@@ -53,6 +51,15 @@ struct HeardScreen: View {
                 }
             }
         }
+    }
+
+    /// While testing, a tester who chose to share is reminded that a copy goes to the developer.
+    private var readingNote: String {
+        let who = Reader.usesAppleIntelligence ? "Apple Intelligence is reading your answers on your iPhone." : "Reading your answers on your iPhone."
+        if Testing.shares {
+            return who + " Because you’re helping test Deets, a copy goes to its developer to improve how it reads them."
+        }
+        return who + " They don’t leave it."
     }
 
     private var correction: some View {
@@ -136,10 +143,10 @@ struct HeardScreen: View {
                 let one = p.mainKind.noun(1)
                 HStack(spacing: 10) {
                     roundButton("minus", "One less \(one) a week", enabled: (p.days.contains { ($0.counts[p.mainKind] ?? 0) > 0 })) {
-                        model.profile?.nudge(-1)
+                        model.nudge(-1)
                     }
                     roundButton("plus", "One more \(one) a week", enabled: p.days.reduce(0) { $0 + $1.total } < 70) {
-                        model.profile?.nudge(1)
+                        model.nudge(1)
                     }
                 }
             }

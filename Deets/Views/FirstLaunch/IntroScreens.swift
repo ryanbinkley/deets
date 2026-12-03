@@ -75,7 +75,9 @@ struct StandardDrinkScreen: View {
                     .padding(.top, 14)
             }
         } buttons: {
-            PrimaryButton(title: "Next") { model.go(.ask(0)) }
+            PrimaryButton(title: "Next") {
+                model.go(Testing.isTestingBuild && !Testing.hasChosen ? .testing : .ask(0))
+            }
         }
         .onAppear { shown = true }
     }
@@ -117,6 +119,42 @@ struct DrinkDots: View {
             }
         }
         .frame(height: 12)
+    }
+}
+
+// MARK: - Testing builds: share answers or not
+
+/// Only in TestFlight builds, once: a clear choice before any questions, since the answers are
+/// about their health.
+struct TestingConsentScreen: View {
+    let model: FirstLaunchModel
+
+    var body: some View {
+        FlowScreen {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenTitle(label: "Help test Deets", title: "Share your answers while Deets is in testing?")
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("You’re using a test version. If you share, your answers to the next few questions, how Deets read them, and the plan you choose go to its developer, to make Deets better at reading people.")
+                    Text("They aren’t linked to your name, and nothing else in the app is shared. You can change your mind any time in Settings.")
+                    Text("When Deets is released, this goes away and your answers stay on your iPhone.")
+                }
+                .font(.system(size: 16, weight: .light))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+            }
+        } buttons: {
+            VStack(spacing: 12) {
+                SecondaryButton(title: "Keep them on my phone") {
+                    Testing.choose(share: false)
+                    model.go(.ask(0))
+                }
+                PrimaryButton(title: "Share my answers") {
+                    Testing.choose(share: true)
+                    model.go(.ask(0))
+                }
+            }
+        }
     }
 }
 

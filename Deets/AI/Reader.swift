@@ -17,10 +17,16 @@ enum Reader {
     }
 
     static func read(_ answers: Answers, correction: String = "", previous: DrinkingProfile? = nil, today: Day) async -> DrinkingProfile {
+        await reading(answers, correction: correction, previous: previous, today: today).profile
+    }
+
+    /// The reading, and whether Apple Intelligence made it (false when it wasn't there or gave up).
+    static func reading(_ answers: Answers, correction: String = "", previous: DrinkingProfile? = nil,
+                        today: Day) async -> (profile: DrinkingProfile, usedAppleIntelligence: Bool) {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), usesAppleIntelligence {
             if let p = try? await AIReader.read(answers, correction: correction, previous: previous, today: today), p.week.total > 0 {
-                return p
+                return (p, true)
             }
         }
         #endif
@@ -30,7 +36,7 @@ enum Reader {
             a.average = correction
             if correction.lowercased().contains("every") || correction.lowercased().contains("most") { a.frequency = correction }
         }
-        return AnswerReader.read(a, today: today)
+        return (AnswerReader.read(a, today: today), false)
     }
 }
 

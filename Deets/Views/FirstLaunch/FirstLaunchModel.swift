@@ -3,7 +3,7 @@ import SwiftData
 import DeetsCore
 
 enum FirstLaunchStep: Hashable {
-    case drink, ask(Int), heard, pastData, safety, safetyInfo, approach
+    case drink, testing, ask(Int), heard, pastData, safety, safetyInfo, approach
     case planType, planSummary, planAdjust, rulesSummary, rulesAdjust, steadyAdjust, checkIns
 }
 
@@ -41,6 +41,12 @@ final class FirstLaunchModel {
     var customRule = ""
     var ruleNote = ""
 
+    // For testers who chose to share their first launch (testing builds only).
+    var readings: [OnboardingLog.Reading] = []
+    var nudges = 0
+    var customRules: [OnboardingLog.CustomRule] = []
+    var suggested: DrinkingPlan?
+
     let today: Day
     let includeCheckIns: Bool
 
@@ -66,6 +72,7 @@ final class FirstLaunchModel {
         let position: Double
         switch step {
         case .drink: position = 1
+        case .testing: position = 1.5
         case .ask(let i): position = i <= 4 ? Double(i + 2) : Double(i + 4)
         case .heard: position = 7
         case .pastData: position = 8
@@ -88,10 +95,19 @@ final class FirstLaunchModel {
     func readAnswers() {
         reading = true
         Task {
-            let p = await Reader.read(answers, today: today)
-            profile = p
+            let started = Date()
+            let r = await Reader.reading(answers, today: today)
+            readings.append(.init(correction: "", usedAppleIntelligence: r.usedAppleIntelligence, profile: r.profile,
+                                  seconds: Date().timeIntervalSince(started)))
+            profile = r.profile
             reading = false
         }
+    }
+
+    /// − and + on what we heard: one drink of their main kind less or more a week.
+    func nudge(_ delta: Int) {
+        profile?.nudge(delta)
+        nudges += delta
     }
 
     func retryWithCorrection() {
@@ -100,7 +116,11 @@ final class FirstLaunchModel {
         reading = true
         showCorrection = false
         Task {
-            var p = await Reader.read(answers, correction: fix, previous: profile, today: today)
+            let started = Date()
+            let r = await Reader.reading(answers, correction: fix, previous: profile, today: today)
+            readings.append(.init(correction: fix, usedAppleIntelligence: r.usedAppleIntelligence, profile: r.profile,
+                                  seconds: Date().timeIntervalSince(started)))
+            var p = r.profile
             if p.want.isEmpty { p.want = profile?.want ?? "" }
             profile = p
             correction = ""
@@ -115,14 +135,17 @@ final class FirstLaunchModel {
         if !wantWeek { p.scale = p.scaleFor(weeklyTotal: now.total) }
         if !wantOccasions { p.occasionKeep = 0 }
         staged = p
+        suggested = .steps(p)
     }
 
     func buildSteady() {
         steady = SteadyPlan(start: today, guess: now, occasions: occasions)
+        suggested = steady.map { .steady($0) }
     }
 
     func buildRules() {
         rules = PlanSuggestion.rules(now: now, occasions: occasions, start: today)
+        suggested = rules.map { .rules($0) }
     }
 
     /// Folds a custom rule into the rules plan; returns what changed, in words.
@@ -133,10 +156,25 @@ final class FirstLaunchModel {
         case .changed(let p, let said):
             rules = p
             ruleNote = "Added to your plan: " + said.joined(separator: "; ") + "."
+            customRules.append(.init(text: t, outcome: ruleNote))
         case .habit(let h):
             if !r.habits.contains(h) { rules?.habits.append(h) }
             ruleNote = "Added “\(t)”. It doesn’t change which days are dry, so it’s listed under Also in effect."
+            customRules.append(.init(text: t, outcome: "Also in effect: \(h.howTracked)"))
         }
+    }
+
+    /// Everything about this first launch, for a tester who chose to share it.
+    func log(chosen: DrinkingPlan?) -> OnboardingLog {
+        let kind: String
+        switch approach {
+        case .steps: kind = "steps"
+        case .rules: kind = "rules"
+        case .steady: kind = "maintain"
+        }
+        return OnboardingLog(build: Testing.build, tester: Testing.tester, answers: answers, readings: readings,
+                             nudges: nudges, heard: profile, history: history, safetyYes: safetyYes, approach: kind,
+                             suggested: suggested, chosen: chosen, customRules: customRules)
     }
 
     static let sampleAnswers: Answers = {

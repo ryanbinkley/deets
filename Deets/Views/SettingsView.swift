@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var editingUsual: UsualEdit?
     @FocusState private var planFocused: Bool
     @State private var confirmStop = false
+    @State private var showTesterAnswers = false
+    @AppStorage(Testing.choiceKey) private var shareChoice = 0
     var onMakePlan: () -> Void = {}
 
     private var year: Int { AppClock.today.year }
@@ -32,6 +34,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Settings").font(.system(size: 17, weight: .semibold))
+                        // The developer's way in to what testers shared (testing builds only).
+                        .onLongPressGesture(minimumDuration: 1.5) {
+                            if Testing.isTestingBuild { showTesterAnswers = true }
+                        }
                     Spacer()
                     Button("Done") {
                         savePlan()
@@ -126,6 +132,21 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 8)
 
+                if Testing.isTestingBuild {
+                    group("Testing") {
+                        row("Share first-launch answers") {
+                            Toggle("Share first-launch answers", isOn: Binding(get: { shareChoice == 1 }, set: { shareChoice = $0 ? 1 : 2 }))
+                                .labelsHidden()
+                                .tint(Theme.ink)
+                        }
+                        Text("While Deets is in testing, your answers to the first-launch questions, how Deets read them and the plan you chose go to its developer, not linked to your name. Nothing else is shared.")
+                            .font(.system(size: 12, weight: .light))
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 8)
+                    }
+                }
+
                 group("General") {
                     row("Units") {
                         Picker("Units", selection: $unitsRaw) {
@@ -156,6 +177,7 @@ struct SettingsView: View {
         .fileExporter(isPresented: $exporting, document: CSVDocument(text: Exporter.csv(entries)),
                       contentType: .commaSeparatedText, defaultFilename: "deets-export") { _ in }
         .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
+        .sheet(isPresented: $showTesterAnswers) { TesterAnswersView() }
         .confirmationDialog("Stop following this plan?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop following it", role: .destructive) {
                 for r in records { context.delete(r) }
