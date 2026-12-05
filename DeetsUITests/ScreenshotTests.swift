@@ -189,7 +189,15 @@ final class ScreenshotTests: XCTestCase {
     /// Standard drinks, the seven questions (already answered), what we heard and past data.
     private func answerTheQuestions(_ app: XCUIApplication, snaps: Bool = true) {
         tap(app, "Next", snap: snaps ? "11-standard-drink" : nil)
-        for i in 0..<5 { tap(app, "Next", snap: snaps && i == 0 ? "12-question" : nil) }
+        tap(app, "Next", snap: snaps ? "12-question" : nil)
+        // Tap Next until "What we heard" appears, rather than a fixed number of times: a tap that
+        // lands on the outgoing screen during the fade between questions would leave us one short.
+        let heard = app.buttons["That’s about right"].firstMatch
+        for _ in 0..<10 where !heard.waitForExistence(timeout: 1) {
+            let next = app.buttons["Next"].firstMatch
+            if next.exists && next.isHittable { next.tap() }
+            sleep(1)
+        }
         tap(app, "That’s about right", snap: snaps ? "13-heard" : nil, timeout: 15)
         // Demo data already has history, so past data offers Next; a new phone says "I haven’t".
         let haveNot = app.buttons["I haven’t"].firstMatch
