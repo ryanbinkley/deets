@@ -1,9 +1,9 @@
 name: CI
 
-# Every push tests the core logic on Linux (cheap). Pushes to main also build the app and run the
-# screenshot test on a Mac, then ship a TestFlight build. macOS minutes count 10x against a private
-# repo's free allowance, so other branches only use a Mac when started by hand (Actions > CI > Run
-# workflow; tick "Upload to TestFlight" to ship from that branch too).
+# Every push tests the core logic on Linux (cheap). Pushes to main also build the app, run the
+# screenshot test and ship a TestFlight build, all on one Mac. macOS minutes count 10x against a
+# private repo's allowance, so other branches only use a Mac when started by hand (Actions > CI >
+# Run workflow; tick "Upload to TestFlight" to ship from that branch too).
 on:
   push:
     branches-ignore: [ci-screenshots]
@@ -28,15 +28,34 @@ jobs:
       - run: swift test --package-path DeetsCore
 
   ios:
-    name: Build, UI test and screenshots (iOS simulator)
+    # One Mac does it all: build, UI test and screenshots, then (on main, or when asked) archive and
+    # upload to TestFlight. Shipping steps run only if everything before them passed.
+    name: Build, test and ship (iOS)
     needs: core
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       contents: write   # to publish screenshots to the ci-screenshots branch
+    env:
+      SHIP: ${{ github.ref == 'refs/heads/main' || inputs.testflight == true }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
+      - name: Decide whether to ship to TestFlight
+        id: ship
+        run: |
+          if [ "$SHIP" != "true" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::notice::Skipping TestFlight: add ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID (see docs/APPLE_SETUP.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
@@ -62,6 +81,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*Deets|Test Case|TEST|BUILD" || true
           grep -q "TEST SUCCEEDED" build/xcodebuild.log
       - name: Build with the newest Xcode (as TestFlight does)
+        # Not needed when shipping: the archive below builds with the newest Xcode anyway.
+        if: steps.ship.outputs.ready != 'true'
         run: |
           set -o pipefail
           XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
@@ -104,32 +125,8 @@ jobs:
         with:
           name: xcodebuild-log
           path: build/xcodebuild.log
-
-  testflight:
-    name: Upload to TestFlight
-    needs: ios
-    if: github.ref == 'refs/heads/main' || inputs.testflight
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-    steps:
-      - name: Check the Apple secrets are set
-        id: secrets
-        run: |
-          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            echo "::notice::Skipping TestFlight: add ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID (see docs/APPLE_SETUP.md)."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/checkout@v4
-        if: steps.secrets.outputs.ready == 'true'
       - name: Check the App Store Connect key with Apple
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.ship.outputs.ready == 'true'
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -202,12 +199,12 @@ jobs:
               sys.exit(1)
           PY
       - name: Get a distribution certificate and App Store profile from Apple
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.ship.outputs.ready == 'true'
         run: |
           # Through the App Store Connect API, so no test device is needed (see scripts/apple_signing.py).
           BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig) "$RUNNER_TEMP/venv/bin/python" scripts/apple_signing.py
       - name: Install the signing certificate
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.ship.outputs.ready == 'true'
         run: |
           set -euo pipefail
           # A temporary keychain holding the signing key, plus Apple's intermediate certificates.
@@ -229,7 +226,7 @@ jobs:
           echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
           security find-identity -v -p codesigning "$KEYCHAIN" | sed -E 's/\(([A-Z0-9]{10})\)/(team)/'
       - name: Use the newest Xcode
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.ship.outputs.ready == 'true'
         run: |
           # App Store Connect only accepts builds made with a recent iOS SDK, which comes inside Xcode.
           echo "Installed: $(ls -d /Applications/Xcode_*.app | xargs -n1 basename | tr '\n' ' ')"
@@ -243,11 +240,9 @@ jobs:
             exit 1
           fi
       - name: Archive and upload
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.ship.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          brew install xcodegen
-          xcodegen generate
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$CLEAN_KEY_ID" -authenticationKeyIssuerID "$CLEAN_ISSUER_ID")
           BUILD_NUMBER=$(( 100 + ${{ github.run_number }} ))
           BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig)
