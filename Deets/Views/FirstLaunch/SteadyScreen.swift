@@ -23,6 +23,7 @@ struct SteadyAdjustScreen: View {
                         .padding(.top, 16)
                         .padding(.bottom, 24)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 PrimaryButton(title: model.editing ? "Save changes" : "Start this plan", action: onStart)
                     .padding(.horizontal, 24)
                     .padding(.top, 8)
@@ -65,6 +66,10 @@ struct SteadyAdjustScreen: View {
                     .font(.system(size: 13, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 4)
+            }
+            if Testing.shares && !model.editing {
+                TestingFeedbackBox(text: Binding(get: { model.planFeedback }, set: { model.planFeedback = $0 }))
+                    .padding(.top, 24)
             }
         }
     }

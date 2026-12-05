@@ -73,6 +73,10 @@ struct PlanSummaryScreen: View {
                         .foregroundStyle(Theme.muted)
                         .padding(.top, 6)
                 }
+                if Testing.shares && !model.editing {
+                    TestingFeedbackBox(text: Binding(get: { model.planFeedback }, set: { model.planFeedback = $0 }))
+                        .padding(.top, 28)
+                }
             }
         } buttons: {
             PrimaryButton(title: isRules ? "Review and adjust the rules" : "Review and adjust the plan") {
@@ -491,5 +495,39 @@ struct WeekRow: View {
         }
         let when: String = label == "Now" ? "now" : label.lowercased()
         return "A week \(when): " + parts.joined(separator: ", ")
+    }
+}
+
+/// Testing builds only: a box for testers to say, in their own words, what feels right or wrong about
+/// the plan we suggested. It's sent with their answers and goes away when Deets is released.
+struct TestingFeedbackBox: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel("Testing · for the developer")
+            Text("Does this plan feel right? Tell us in your own words what fits and what doesn’t.")
+                .font(.system(size: 15, weight: .light))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+            TextField("Too fast, too slow, not like me…", text: $text, axis: .vertical)
+                .font(.system(size: 15, weight: .light))
+                .lineLimit(3...8)
+                .focused($focused)
+                .tint(Theme.accent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.paper))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? Theme.ink : Theme.line, lineWidth: 1))
+                .padding(.top, 10)
+            Text("Optional. It’s sent with your answers, and this box goes away when Deets is released.")
+                .font(.system(size: 12, weight: .light))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Theme.accent.opacity(0.07)))
     }
 }

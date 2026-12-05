@@ -107,6 +107,7 @@ private struct TesterLogRow: View {
         let corrections = log.readings.count - 1
         if corrections > 0 { parts.append("\(corrections) correction\(corrections == 1 ? "" : "s")") }
         parts.append(log.approach)
+        if let f = log.planFeedback, !f.isEmpty { parts.append("feedback") }
         return parts.joined(separator: " · ")
     }
 }
@@ -117,6 +118,11 @@ struct TesterLogDetail: View {
 
     var body: some View {
         List {
+            if let feedback = log.planFeedback, !feedback.isEmpty {
+                Section("What they said about the plan") {
+                    Text(feedback).font(.system(size: 16, weight: .light)).textSelection(.enabled)
+                }
+            }
             Section("Their answers") {
                 ForEach(Question.all.indices, id: \.self) { i in
                     pair(Question.all[i].text, log.answers[keyPath: Question.all[i].keyPath])

@@ -46,6 +46,8 @@ final class FirstLaunchModel {
     var nudges = 0
     var customRules: [OnboardingLog.CustomRule] = []
     var suggested: DrinkingPlan?
+    /// What they wrote about the plan when they first saw it (testing builds ask).
+    var planFeedback = ""
 
     let today: Day
     let includeCheckIns: Bool
@@ -205,7 +207,9 @@ final class FirstLaunchModel {
         }
         return OnboardingLog(build: Testing.build, tester: Testing.tester, answers: answers, readings: readings,
                              nudges: nudges, heard: profile, history: history, safetyYes: safetyYes, approach: kind,
-                             suggested: suggested, chosen: chosen, customRules: customRules)
+                             suggested: suggested, chosen: chosen, customRules: customRules,
+                             planFeedback: planFeedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? nil : planFeedback.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     static let sampleAnswers: Answers = {
