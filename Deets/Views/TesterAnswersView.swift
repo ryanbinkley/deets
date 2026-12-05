@@ -36,6 +36,14 @@ struct TesterAnswersView: View {
                 ForEach(logs, id: \.id) { log in
                     NavigationLink { TesterLogDetail(log: log) } label: { TesterLogRow(log: log) }
                 }
+                if problem == nil, let userID {
+                    Section {
+                        Text("This iCloud account: \(userID)").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                            .foregroundStyle(Theme.muted)
+                    } footer: {
+                        Text("Only accounts with the DeetsDeveloper role see everyone’s answers; others see only their own.")
+                    }
+                }
             }
             .navigationTitle("Tester answers")
             .navigationBarTitleDisplayMode(.inline)
@@ -54,13 +62,13 @@ struct TesterAnswersView: View {
 
     private func load() async {
         await TesterUploads.shared.flush()
+        userID = await TesterLogs.userRecordName()
         do {
             logs = try await TesterLogs.fetchAll()
             problem = nil
             exportURL = writeExport(logs)
         } catch {
             problem = error.localizedDescription
-            userID = await TesterLogs.userRecordName()
         }
         loading = false
     }
