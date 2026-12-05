@@ -51,10 +51,14 @@ public struct OnboardingLog: Codable, Equatable, Sendable {
     public var suggested: DrinkingPlan?
     public var chosen: DrinkingPlan?
     public var customRules: [CustomRule]
+    /// What they wrote, in their own words, about the plan when they first saw it (testing builds ask).
+    /// Optional, so launches shared before this was asked still read.
+    public var planFeedback: String?
 
     public init(id: String = UUID().uuidString, createdAt: Date = Date(), build: String, tester: String, answers: Answers,
                 readings: [Reading], nudges: Int, heard: DrinkingProfile?, history: TypicalWeek?, safetyYes: Bool,
-                approach: String, suggested: DrinkingPlan?, chosen: DrinkingPlan?, customRules: [CustomRule]) {
+                approach: String, suggested: DrinkingPlan?, chosen: DrinkingPlan?, customRules: [CustomRule],
+                planFeedback: String? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.build = build
@@ -69,6 +73,7 @@ public struct OnboardingLog: Codable, Equatable, Sendable {
         self.suggested = suggested
         self.chosen = chosen
         self.customRules = customRules
+        self.planFeedback = planFeedback
     }
 
     public static let encoder: JSONEncoder = {

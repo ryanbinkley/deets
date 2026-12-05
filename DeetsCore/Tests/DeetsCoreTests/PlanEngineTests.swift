@@ -362,9 +362,16 @@ final class OnboardingLogTests: XCTestCase {
                                 readings: [.init(correction: "", usedAppleIntelligence: false, profile: profile, seconds: 0.2)],
                                 nudges: -1, heard: profile, history: nil, safetyYes: false, approach: "steps",
                                 suggested: .steps(plan), chosen: .steps(plan),
-                                customRules: [.init(text: "No drinking during Lent", outcome: "Added to your plan")])
+                                customRules: [.init(text: "No drinking during Lent", outcome: "Added to your plan")],
+                                planFeedback: "Too fast. I'd never give up Fridays.")
         let back = OnboardingLog.from(json: log.json())
         XCTAssertEqual(back, log)
+        XCTAssertEqual(back?.planFeedback, "Too fast. I'd never give up Fridays.")
+        // Launches shared before feedback was asked (no planFeedback key) still read.
+        var old = log
+        old.planFeedback = nil
+        let oldJSON = old.json().replacingOccurrences(of: "\"planFeedback\" : null,", with: "")
+        XCTAssertNotNil(OnboardingLog.from(json: oldJSON))
         XCTAssertTrue(log.json().contains("Most days, a glass of wine."))
     }
 }
