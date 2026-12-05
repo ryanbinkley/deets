@@ -119,9 +119,13 @@ enum CheckIns {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
+    static let prefix = "checkin-"
+
+    /// Schedules the next check-ins. Each night has a fixed identifier, so re-adding it replaces the
+    /// old one; only nights no longer wanted are removed. (Removing everything and adding again
+    /// could lose the new ones: iOS removes in the background, sometimes after the adds.)
     static func schedule(_ frequency: CheckInFrequency, bedtimeMinutes: Int, totals: DayTotals, today: Day = AppClock.today) {
-        let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
+        var requests: [UNNotificationRequest] = []
         for checkIn in CheckInPlan.upcoming(frequency, today: today, totals: totals) {
             let night = checkIn.night
             let when = DateComponents(year: night.year, month: night.month, day: night.day,
@@ -132,13 +136,44 @@ enum CheckIns {
             content.body = checkIn.message
             content.categoryIdentifier = category
             content.userInfo = ["from": checkIn.from.key, "through": checkIn.through.key]
-            center.add(UNNotificationRequest(identifier: "checkin-\(night.key)", content: content,
-                                             trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+            requests.append(UNNotificationRequest(identifier: prefix + night.key, content: content,
+                                                  trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
         }
+        Task { await CheckInScheduler.shared.replace(with: requests) }
     }
 
     static func cancel() {
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        Task { await CheckInScheduler.shared.replace(with: []) }
+    }
+
+    /// When the next check-in will come, or nil if none is scheduled.
+    static func next() async -> Date? {
+        await UNUserNotificationCenter.current().pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix(prefix) }
+            .compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() }
+            .min()
+    }
+
+    /// Whether iPhone Settings lets Deets show notifications.
+    static func allowed() async -> Bool {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        return status == .authorized || status == .provisional || status == .ephemeral
+    }
+}
+
+/// One reschedule at a time, so refreshes in quick succession (opening the app, logging) can't undo
+/// each other.
+actor CheckInScheduler {
+    static let shared = CheckInScheduler()
+
+    func replace(with requests: [UNNotificationRequest]) async {
+        let center = UNUserNotificationCenter.current()
+        let wanted = Set(requests.map(\.identifier))
+        let stale = await center.pendingNotificationRequests()
+            .map(\.identifier)
+            .filter { $0.hasPrefix(CheckIns.prefix) && !wanted.contains($0) }
+        if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
+        for request in requests { try? await center.add(request) }
     }
 }
 

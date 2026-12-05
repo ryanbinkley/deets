@@ -23,6 +23,8 @@ struct SettingsView: View {
     @FocusState private var planFocused: Bool
     @State private var confirmStop = false
     @State private var showTesterAnswers = false
+    /// "Next check-in: tonight at 9:30 PM", or why there isn't one.
+    @State private var nextCheckIn = ""
     var onMakePlan: () -> Void = {}
     var onAdjustPlan: () -> Void = {}
 
@@ -135,6 +137,13 @@ struct SettingsView: View {
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 8)
+                if !nextCheckIn.isEmpty {
+                    Text(nextCheckIn)
+                        .font(.system(size: 12))
+                        .foregroundStyle(nextCheckIn.hasPrefix("Next") ? Theme.ink : Theme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
 
                 if Testing.isTestingBuild {
                     group("Testing") {
@@ -177,6 +186,8 @@ struct SettingsView: View {
                       contentType: .commaSeparatedText, defaultFilename: "deets-export") { _ in }
         .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
         .sheet(isPresented: $showTesterAnswers) { TesterAnswersView() }
+        .task { await loadNextCheckIn() }
+        .onChange(of: frequencyRaw) { _, _ in Task { await loadNextCheckIn() } }
         .confirmationDialog("Stop following this plan?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop following it", role: .destructive) {
                 for r in records { context.delete(r) }
@@ -240,6 +251,28 @@ struct SettingsView: View {
     private func reschedule() {
         guard frequency != .none else { return }
         CheckIns.schedule(frequency, bedtimeMinutes: bedtimeMinutes, totals: entries.totals)
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            await loadNextCheckIn()
+        }
+    }
+
+    private func loadNextCheckIn() async {
+        guard frequency != .none else { nextCheckIn = ""; return }
+        guard await CheckIns.allowed() else {
+            nextCheckIn = "Notifications are off for Deets. Turn them on in the Settings app → Notifications → Deets."
+            return
+        }
+        guard let next = await CheckIns.next() else {
+            nextCheckIn = "No check-in is scheduled yet. It will be set up the next time you open Deets."
+            return
+        }
+        let time = next.formatted(date: .omitted, time: .shortened)
+        let day: String
+        if Calendar.current.isDateInToday(next) { day = "tonight" }
+        else if Calendar.current.isDateInTomorrow(next) { day = "tomorrow" }
+        else { day = next.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) }
+        nextCheckIn = "Next check-in: \(day) at \(time)."
     }
 
     private func savePlan() {
