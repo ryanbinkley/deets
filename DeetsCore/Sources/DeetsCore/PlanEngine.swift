@@ -10,30 +10,89 @@ extension Day {
 }
 
 /// A typical week of drinking, Monday first, in standard drinks per day.
+///
+/// Each weekday has how often it's a drinking day (`often`, 0–1 of weeks) and what they have when
+/// it is (`amounts`). `days` is the two together: the average for that weekday, which is what adds up
+/// to the weekly total. Weeks read from answers drink on their days every week (`often` 1); weeks
+/// from logged history keep the real numbers, so "4 every other Saturday" isn't flattened into
+/// "2 every Saturday" and the biggest day is a real day.
 public struct TypicalWeek: Codable, Equatable, Sendable {
+    /// Average standard drinks for each weekday (how often × how much).
     public var days: [Double]
+    /// How often each weekday is a drinking day: 1 every week, 0.5 every other week, 0 never.
+    public var often: [Double]
 
+    /// A week they drink the same every week (how often is 1 on every drinking day).
     public init(_ days: [Double]) {
-        var d = Array(days.prefix(7))
-        while d.count < 7 { d.append(0) }
-        self.days = d.map { max(0, $0) }
+        let d = TypicalWeek.seven(days).map { max(0, $0) }
+        self.init(days: d, often: d.map { $0 > 0 ? 1 : 0 })
     }
 
+    /// A week from what they have on a drinking day and how often each weekday is one.
+    public init(amounts: [Double], often: [Double]) {
+        let a = TypicalWeek.seven(amounts).map { max(0, $0) }
+        let o = TypicalWeek.seven(often).map { min(1, max(0, $0)) }
+        self.init(days: (0..<7).map { a[$0] * o[$0] }, often: o)
+    }
+
+    init(days: [Double], often: [Double]?) {
+        let d = TypicalWeek.seven(days).map { max(0, $0) }
+        self.days = d
+        self.often = often.map { o in TypicalWeek.seven(o).enumerated().map { i, v in d[i] > 0 ? min(1, max(0.0001, v)) : 0 } }
+            ?? d.map { $0 > 0 ? 1 : 0 }
+    }
+
+    private static func seven(_ values: [Double]) -> [Double] {
+        var v = Array(values.prefix(7))
+        while v.count < 7 { v.append(0) }
+        return v
+    }
+
+    enum CodingKeys: String, CodingKey { case days, often }
+
+    /// Plans saved before `often` existed read as drinking every week on their drinking days.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(days: try c.decode([Double].self, forKey: .days), often: try c.decodeIfPresent([Double].self, forKey: .often))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(days, forKey: .days)
+        try c.encode(often, forKey: .often)
+    }
+
+    /// What they have on a drinking day, for each weekday (0 on days they don't drink).
+    public var amounts: [Double] { (0..<7).map { often[$0] > 0 ? days[$0] / often[$0] : 0 } }
     public var total: Double { days.reduce(0, +) }
-    public var biggest: Double { days.max() ?? 0 }
+    /// Their biggest usual day: the most they have on a drinking day.
+    public var biggest: Double { amounts.max() ?? 0 }
     public var dryDays: Int { days.filter { $0 == 0 }.count }
     /// An average drinking day: what a day they don't drink on today counts as if a plan opens it up.
     public var averageDrinkingDay: Double {
         let n = days.filter { $0 > 0 }.count
         return n == 0 ? 0 : total / Double(n)
     }
+    /// What they have on an average drinking day (weighted by how often).
+    var averageDrinkingAmount: Double {
+        let o = often.reduce(0, +)
+        return o == 0 ? 0 : total / o
+    }
+
+    /// A weekday's drinking day and how often it comes, with a day they don't drink on today
+    /// counting as an average drinking day.
+    func dayShape(_ i: Int) -> (amount: Double, often: Double) {
+        if days[i] > 0 { return (amounts[i], often[i]) }
+        let amount = averageDrinkingAmount
+        return (amount, amount > 0 ? min(1, averageDrinkingDay / amount) : 0)
+    }
 
     /// Their real week from logged history: the last 13 weeks before `today`, by weekday.
     ///
     /// A weekday they drink on at least one week in three is a drinking day, at what they usually
-    /// have when they do; the others are dry. The week is then scaled so it adds up to what they
-    /// really drank on average. (A plain average by weekday would make every day a small drinking
-    /// day and hide the bigger ones.) Nil when the history doesn't reach back at least four weeks.
+    /// have when they do, and as often as they do; the others are dry. How often is then nudged up
+    /// so the week adds up to what they really drank on average (the odd drink on other days).
+    /// Nil when the history doesn't reach back at least four weeks.
     public static func fromHistory(_ totals: DayTotals, today: Day, days: Int = 91) -> TypicalWeek? {
         guard let first = totals.firstDay, first.days(to: today) >= 28 else { return nil }
         let span = min(days, first.days(to: today))
@@ -49,15 +108,26 @@ public struct TypicalWeek: Codable, Equatable, Sendable {
         // Each weekday's average, added up: right even when the history isn't a whole number of weeks.
         let weekly = (0..<7).reduce(0.0) { $0 + (counts[$1] == 0 ? 0 : sums[$1] / Double(counts[$1])) }
         guard weekly > 0 else { return TypicalWeek(Array(repeating: 0, count: 7)) }
-        var shape = (0..<7).map { i -> Double in
-            counts[i] > 0 && Double(drank[i]) / Double(counts[i]) >= 1.0 / 3 ? sums[i] / Double(drank[i]) : 0
+        var amounts = Array(repeating: 0.0, count: 7)
+        var often = Array(repeating: 0.0, count: 7)
+        for i in 0..<7 where counts[i] > 0 && drank[i] > 0 && Double(drank[i]) / Double(counts[i]) >= 1.0 / 3 {
+            amounts[i] = sums[i] / Double(drank[i])
+            often[i] = Double(drank[i]) / Double(counts[i])
         }
-        if shape.allSatisfy({ $0 == 0 }), let i = (0..<7).max(by: { sums[$0] < sums[$1] }) {
+        if often.allSatisfy({ $0 == 0 }), let i = (0..<7).max(by: { sums[$0] < sums[$1] }), drank[i] > 0 {
             // Drinks now and then: the weekday they drink on most carries the week.
-            shape[i] = 1
+            amounts[i] = sums[i] / Double(drank[i])
+            often[i] = Double(drank[i]) / Double(counts[i])
         }
-        let s = shape.reduce(0, +)
-        return TypicalWeek(shape.map { $0 * weekly / s })
+        // Make up the odd drinks on other days: more often first (up to every week), then more.
+        let kept = (0..<7).reduce(0.0) { $0 + amounts[$1] * often[$1] }
+        if kept > 0 && kept < weekly {
+            let k = weekly / kept
+            often = often.map { min(1, $0 * k) }
+            let now = (0..<7).reduce(0.0) { $0 + amounts[$1] * often[$1] }
+            if now < weekly - 1e-9 { amounts = amounts.map { $0 * weekly / now } }
+        }
+        return TypicalWeek(amounts: amounts, often: often)
     }
 
     static let maxScale = 20.0
@@ -70,12 +140,16 @@ public struct TypicalWeek: Codable, Equatable, Sendable {
         return Set(order.prefix(max(0, count)))
     }
 
-    /// This week with `dryDays` dry days, every drinking day times `scale`, and no day over `cap`.
-    /// A day they don't drink on today that opens up counts as an average drinking day.
+    /// This week with `dryDays` dry days, every drinking day times `scale`, and no drinking day over
+    /// `cap` (the cap trims what they have on the day, as often as the day comes). A day they don't
+    /// drink on today that opens up counts as an average drinking day.
     public func shaped(dryDays: Int, cap: Double = .infinity, scale: Double) -> [Double] {
         let dry = dryDaySet(dryDays)
-        let avg = averageDrinkingDay
-        return (0..<7).map { i in dry.contains(i) ? 0 : min((days[i] == 0 ? avg : days[i]) * scale, cap) }
+        return (0..<7).map { i in
+            guard !dry.contains(i) else { return 0 }
+            let d = dayShape(i)
+            return d.often * min(d.amount * scale, cap)
+        }
     }
 
     /// The scale that makes the shaped week add up to `target` (halving the interval; the total only
@@ -443,8 +517,11 @@ public struct RulesPlan: Codable, Equatable, Sendable {
         if isPlannedDry(on: day) { return 0 }
         let m = Occasion.multiplier(on: day, in: occasions)
         let wd = day.mondayIndex
-        let amount = ruleSaysDry(day) ? now.days[wd] * m : (now.days[wd] == 0 ? now.averageDrinkingDay : now.days[wd]) * m
-        return dailyLimit.map { min(amount, $0) } ?? amount
+        // The limit trims what they have on a drinking day, as often as that day comes.
+        let limit = dailyLimit ?? .infinity
+        if ruleSaysDry(day) { return now.often[wd] * min(now.amounts[wd] * m, limit) }
+        let d = now.dayShape(wd)
+        return d.often * min(d.amount * m, limit)
     }
 
     public func usual(on day: Day) -> Double {

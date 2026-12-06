@@ -1,0 +1,20 @@
+# Before Deets goes to the App Store
+
+Things decided during testing to come back to at launch.
+
+- **Turn off testing.** In `.github/workflows/ci.yml`, change `DEETS_TESTING=YES` to `NO` for the
+  App Store build. That removes tester answer sharing, the reading-screen note, Settings → Testing,
+  the plan feedback box and the Tester answers screen. Decide whether to delete the testers'
+  `OnboardingLog` records in the CloudKit Console.
+- **Repository visibility.** Deets was made public on Dec 5, 2026 so its builds were free. Decide
+  whether to make it private again (Settings → General → Danger Zone). Private builds count against
+  GitHub's monthly allowance, so set up a payment method and an Actions budget first. Copies made while
+  it was public can't be recalled.
+- **ADN Editions (First-Repo) is public.** If it might be sold, make it private, add an
+  "All rights reserved" notice, and limit its Mac builds to `main` or manual runs before it does.
+- **Developer name.** Change the App Store seller name from the personal name to a company:
+  form a legal entity (an LLC, for example), get its free D-U-N-S number, make sure it has a website,
+  then ask Apple Developer Support to convert the membership from individual to organization.
+- **Privacy.** Deets handles health information: add a privacy policy URL and fill in App Privacy in
+  App Store Connect (data stays on the device and in the user's iCloud; nothing is collected once
+  testing is off).

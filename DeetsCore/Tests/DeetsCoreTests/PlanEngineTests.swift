@@ -449,6 +449,28 @@ final class TypicalWeekTests: XCTestCase {
         XCTAssertNil(TypicalWeek.fromHistory(DayTotals([(today.adding(days: -3), 1.0)]), today: today))
     }
 
+    func testHistoryKeepsHowOftenAndHowMuch() throws {
+        let today = Day(year: 2026, month: 12, day: 1)
+        // Four drinks every other Saturday.
+        var pairs: [(Day, Double)] = []
+        for i in 1...84 {
+            let d = today.adding(days: -i)
+            if d.mondayIndex == 5 && (i / 7) % 2 == 0 { pairs.append((d, 4)) }
+        }
+        let w = TypicalWeek.fromHistory(DayTotals(pairs), today: today)!
+        XCTAssertEqual(w.biggest, 4, accuracy: 0.001)          // a real Saturday, not an average one
+        XCTAssertEqual(w.often[5], 0.5, accuracy: 0.1)
+        XCTAssertEqual(w.total, w.days[5], accuracy: 0.001)
+        // A three-drink limit takes one off each of those Saturdays.
+        let capped = w.shaped(dryDays: w.dryDays, cap: 3, scale: 1)
+        XCTAssertEqual(capped[5], w.often[5] * 3, accuracy: 0.001)
+        // Weeks saved before "often" existed read as drinking every week on their days.
+        let old = try JSONDecoder().decode(TypicalWeek.self, from: Data(#"{"days":[0,0,0,0,2,3,0]}"#.utf8))
+        XCTAssertEqual(old.often, [0, 0, 0, 0, 1, 1, 0])
+        XCTAssertEqual(old.biggest, 3)
+        XCTAssertEqual(try JSONDecoder().decode(TypicalWeek.self, from: JSONEncoder().encode(w)), w)
+    }
+
     func testFromHistoryKeepsDryDaysAndBigDays() {
         let today = Day(year: 2026, month: 12, day: 1)
         // Thirteen weeks: 4 on every other Friday and Saturday, 1 on one Monday in thirteen.
