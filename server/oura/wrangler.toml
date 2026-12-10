@@ -1,0 +1,9 @@
+# Deets' Oura sign-in helper. Deployed by .github/workflows/oura-server.yml; see docs/OURA_SETUP.md.
+name = "deets-oura"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+# Served at https://deets-oura.<your workers.dev subdomain>.workers.dev
+workers_dev = true
+# No logs: nothing about who signed in is kept.
+[observability]
+enabled = false

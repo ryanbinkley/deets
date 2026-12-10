@@ -14,3 +14,8 @@ DEETS_TESTING = NO
 // The provisioning profile for manual signing. Empty means Xcode picks one (automatic signing);
 // CI's TestFlight build sets it to the App Store profile it creates.
 DEETS_PROFILE =
+
+// Where Deets' Oura sign-in helper lives (server/oura, see docs/OURA_SETUP.md), e.g.
+// deets-oura.example.workers.dev. Just the host: "//" would start a comment here. Not a secret.
+// Empty means Oura isn't set up yet, so Deets doesn't offer Connect Oura.
+DEETS_OURA_HOST =

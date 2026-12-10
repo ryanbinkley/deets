@@ -48,6 +48,8 @@ targets:
         UIDesignRequiresCompatibility: true
         # YES in TestFlight builds: testers are asked whether to share their first launch (see TesterLog.swift).
         DeetsTestingBuild: $(DEETS_TESTING)
+        # The Oura sign-in helper's host (Config/Deets.xcconfig); empty until it's set up.
+        DeetsOuraHost: $(DEETS_OURA_HOST)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DEETS_BUNDLE_ID)

@@ -23,3 +23,12 @@ Things decided during testing to come back to at launch.
   what's read from Health and that it stays on the phone. In App Privacy, HealthKit data that never
   leaves the device isn't "collected". App Review checks that the HealthKit purpose text matches what
   the app does, and that HealthKit isn't used for advertising.
+- **Oura.** Apply for Oura's approval of the Deets app (new Oura apps connect 10 people at most).
+  Review `docs/PRIVACY.md` and `docs/TERMS.md` (drafts) and host them somewhere permanent. The
+  privacy policy must say that Oura sign-in passes through Deets' sign-in helper (`server/oura`) and
+  that sleep data doesn't.
+- **iCloud and health information.** App Review guideline 5.1.3 says apps may not store personal
+  health information in iCloud. Drinks and plans sync through the user's private iCloud database;
+  check whether Apple counts a drink log as health information before launch, and if so, offer sync
+  as an opt-in or keep the log on the device.
+

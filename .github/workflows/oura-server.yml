@@ -1,0 +1,68 @@
+name: Oura sign-in helper
+
+# Puts server/oura (a Cloudflare Worker) online, and gives it the Oura app's ID and secret.
+# Runs when the helper changes on main, or by hand (Actions > Oura sign-in helper > Run workflow),
+# for example right after the secrets are first saved. See docs/OURA_SETUP.md.
+on:
+  push:
+    branches: [main]
+    paths: [server/oura/**, .github/workflows/oura-server.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: oura-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      OURA_CLIENT_ID: ${{ secrets.OURA_CLIENT_ID }}
+      OURA_CLIENT_SECRET: ${{ secrets.OURA_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are there
+        id: check
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID OURA_CLIENT_ID OURA_CLIENT_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Not deploying yet. Missing secrets:$missing (see docs/OURA_SETUP.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - name: Deploy
+        if: steps.check.outputs.ready == 'true'
+        working-directory: server/oura
+        run: |
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          [ -n "$url" ] && echo "::notice::The sign-in helper is at $url (Oura's redirect URI: $url/oura/callback)"
+
+      - name: Give it the Oura app's ID and secret
+        if: steps.check.outputs.ready == 'true'
+        working-directory: server/oura
+        run: |
+          printf '%s' "$OURA_CLIENT_ID" | npx --yes wrangler@4 secret put OURA_CLIENT_ID
+          printf '%s' "$OURA_CLIENT_SECRET" | npx --yes wrangler@4 secret put OURA_CLIENT_SECRET
+
+      - name: Check it answers
+        if: steps.check.outputs.ready == 'true'
+        working-directory: server/oura
+        run: |
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          sleep 5
+          curl -fsS "$url/" && echo
