@@ -633,8 +633,9 @@ private struct SmallChip: View {
 private struct SleepDotScale {
     let low: Double
     let high: Double
-    static let minRadius: CGFloat = 2.2
-    static let maxRadius: CGFloat = 6.8
+    // Nearly every night has a dot, so the biggest has to fit in one day's width (about 9 points).
+    static let minRadius: CGFloat = 1.6
+    static let maxRadius: CGFloat = 4.3
 
     init(values: [Double]) {
         let v = values.sorted()
@@ -917,16 +918,21 @@ struct SleepPlansView: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                if plan.isOn {
+            }
+            // The target gets its own line so the names fit.
+            if plan.isOn {
+                HStack(spacing: 8) {
                     stepButton("−", "Lower \(m.name.lowercased())") { plans[m].stepTarget(up: false) }
                     Text(m.targetText(plan.target))
-                        .font(.system(size: 14, weight: .light))
+                        .font(.system(size: 15, weight: .light))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(minWidth: 92)
+                        .frame(minWidth: 110)
                     stepButton("+", "Raise \(m.name.lowercased())") { plans[m].stepTarget(up: true) }
+                    Spacer(minLength: 0)
                 }
+                .padding(.leading, 34)
+                .padding(.top, -6)
             }
             Text(note(plan, all: all))
                 .font(.system(size: 12, weight: .light))
