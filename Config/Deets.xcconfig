@@ -18,4 +18,4 @@ DEETS_PROFILE =
 // Where Deets' Oura sign-in helper lives (server/oura, see docs/OURA_SETUP.md), e.g.
 // deets-oura.example.workers.dev. Just the host: "//" would start a comment here. Not a secret.
 // Empty means Oura isn't set up yet, so Deets doesn't offer Connect Oura.
-DEETS_OURA_HOST =
+DEETS_OURA_HOST = deets-oura.ryanbinkley.workers.dev
