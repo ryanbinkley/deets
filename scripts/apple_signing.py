@@ -212,7 +212,7 @@ NEEDED_CAPABILITIES = ("HEALTHKIT",)
 
 
 def ensure_capabilities(token, bundle_resource_id):
-    listing = call(token, "GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=200")
+    listing = call(token, "GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities")
     have = {item["attributes"].get("capabilityType") for item in listing.get("data", [])}
     for capability in NEEDED_CAPABILITIES:
         if capability in have:
