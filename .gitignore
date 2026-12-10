@@ -11,3 +11,7 @@ screenshots/
 *.p8
 *.csv
 private/
+
+# Python caches
+__pycache__/
+*.pyc
