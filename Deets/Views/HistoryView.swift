@@ -5,6 +5,9 @@ import DeetsCore
 /// A year of dots: one row per month, one dot per day. Dry days are tiny grey dots, drinking days
 /// orange and sized to your own range. Tap any past day, or drag across the year, to see, delete or
 /// add its drinks: the day under your thumb is ringed and its details follow.
+///
+/// The page doesn't scroll, so a drag on the dots always picks days. The month rows give a little
+/// on shorter phones, and the day's details take the room that's left; only their list scrolls.
 struct HistoryView: View {
     @Environment(\.modelContext) private var context
     @Query private var entries: [Entry]
@@ -23,53 +26,54 @@ struct HistoryView: View {
         let drinkDays = t.daily.prefix(t.finishedDays).filter { $0 > 0 }.count
         let day = selected ?? defaultDay(totals: totals, today: today)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(Format.amount(yearValues.reduce(0, +)))
-                        .font(.system(size: 56, weight: .ultraLight))
-                        .tracking(-2)
-                    Text("standard drinks").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
-                }
-                .foregroundStyle(Theme.ink)
-                .padding(.top, 12)
-                Text("\(drinkDays) days with drinks · \(t.trackedDays - drinkDays) dry days")
-                    .font(.system(size: 13, weight: .light))
-                    .foregroundStyle(Theme.muted)
-                    .padding(.top, 8)
-
-                VStack(spacing: 0) {
-                    ForEach(1...12, id: \.self) { month in
-                        MonthRow(year: year, month: month, totals: totals, today: today, selected: day, scale: scale)
-                    }
-                }
-                .overlay {
-                    GeometryReader { geo in
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                                pick(at: drag.location, width: geo.size.width, today: today)
-                            })
-                    }
-                }
-                .sensoryFeedback(.selection, trigger: day)
-                .padding(.top, 24)
-
-                DayDetail(day: day, entries: entries.filter { $0.dayKey == day.key }, total: totals[day],
-                          onAdd: { onLog(day) }, onEdit: { editing = $0 }, onDelete: delete)
-                    .padding(.top, 24)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(Format.amount(yearValues.reduce(0, +)))
+                    .font(.system(size: 56, weight: .ultraLight))
+                    .tracking(-2)
+                Text("standard drinks").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .foregroundStyle(Theme.ink)
+            .padding(.top, 12)
+            Text("\(drinkDays) days with drinks · \(t.trackedDays - drinkDays) dry days")
+                .font(.system(size: 13, weight: .light))
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 8)
+
+            VStack(spacing: 0) {
+                ForEach(1...12, id: \.self) { month in
+                    MonthRow(year: year, month: month, totals: totals, today: today, selected: day, scale: scale)
+                }
+            }
+            .overlay {
+                GeometryReader { geo in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                            pick(at: drag.location, size: geo.size, today: today)
+                        })
+                }
+            }
+            .sensoryFeedback(.selection, trigger: day)
+            .padding(.top, 24)
+            // The year gets its full height first; the day's details make do with the rest.
+            .layoutPriority(1)
+
+            DayDetail(day: day, entries: entries.filter { $0.dayKey == day.key }, total: totals[day],
+                      onAdd: { onLog(day) }, onEdit: { editing = $0 }, onDelete: delete)
+                .padding(.top, 20)
+                .frame(minHeight: DayDetail.minHeight + 20, maxHeight: .infinity, alignment: .top)
         }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(item: $editing) { entry in DrinkEditor(mode: .entry(entry)) }
         .onChange(of: year) { _, _ in selected = nil }
     }
 
     /// The day under a finger on the year grid; future days aren't picked.
-    private func pick(at point: CGPoint, width: CGFloat, today: Day) {
-        let month = min(12, max(1, Int(point.y / MonthRow.height) + 1))
-        let pitch = (width - MonthRow.labelWidth - MonthRow.totalWidth) / 31
+    private func pick(at point: CGPoint, size: CGSize, today: Day) {
+        let month = min(12, max(1, Int(point.y / (size.height / 12)) + 1))
+        let pitch = (size.width - MonthRow.labelWidth - MonthRow.totalWidth) / 31
         let first = Day(year: year, month: month, day: 1)
         let next = month == 12 ? Day(year: year + 1, month: 1, day: 1) : Day(year: year, month: month + 1, day: 1)
         let d = min(first.days(to: next), max(1, Int((point.x - MonthRow.labelWidth) / pitch) + 1))
@@ -99,7 +103,9 @@ private struct MonthRow: View {
     let selected: Day
     let scale: DotScale
 
+    /// 26 points a month, down to 20 on shorter phones.
     static let height: CGFloat = 26
+    static let minHeight: CGFloat = 20
     static let labelWidth: CGFloat = 28
     static let totalWidth: CGFloat = 34
     /// Room either side so a big dot on the 1st or the 31st isn't cut off.
@@ -151,7 +157,7 @@ private struct MonthRow: View {
                 .frame(width: geo.size.width + 2 * bleed, height: geo.size.height)
                 .offset(x: -bleed)
             }
-            .frame(height: Self.height)
+            .frame(minHeight: Self.minHeight, maxHeight: Self.height)
             Text(monthTotal > 0 ? (monthTotal >= 100 ? Format.whole(monthTotal) : Format.amount(monthTotal)) : "—")
                 .font(.system(size: 11, weight: .light))
                 .foregroundStyle(monthTotal > 0 ? Theme.ink : Theme.muted)
@@ -182,43 +188,52 @@ private struct DayDetail: View {
             }
             .foregroundStyle(Theme.ink)
             Hairline().padding(.top, 10)
-            ForEach(entries.sorted { $0.loggedAt < $1.loggedAt }) { entry in
-                Button { onEdit(entry) } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.count > 1 ? "\(entry.name) × \(entry.count)" : entry.name)
-                                .font(.system(size: 16, weight: .light))
-                                .foregroundStyle(Theme.ink)
-                            Text("\(Volume.label(ml: entry.volumeML, unit: units)) · \(Format.abv(entry.abv))")
-                                .font(.system(size: 13, weight: .light))
-                                .foregroundStyle(Theme.muted)
+            // Room for at least one drink; a busy day's list scrolls here, not the page.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(entries.sorted { $0.loggedAt < $1.loggedAt }) { entry in
+                        Button { onEdit(entry) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.count > 1 ? "\(entry.name) × \(entry.count)" : entry.name)
+                                        .font(.system(size: 16, weight: .light))
+                                        .foregroundStyle(Theme.ink)
+                                    Text("\(Volume.label(ml: entry.volumeML, unit: units)) · \(Format.abv(entry.abv))")
+                                        .font(.system(size: 13, weight: .light))
+                                        .foregroundStyle(Theme.muted)
+                                }
+                                Spacer()
+                                Text(Format.amount(entry.standardDrinks))
+                                    .font(.system(size: 15, weight: .light))
+                                    .foregroundStyle(Theme.muted)
                         }
-                        Spacer()
-                        Text(Format.amount(entry.standardDrinks))
-                            .font(.system(size: 15, weight: .light))
-                            .foregroundStyle(Theme.muted)
-                }
-                .frame(minHeight: 52)
-                .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Edit \(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks")
-                .contextMenu {
-                    Button(role: .destructive) { onDelete(entry) } label: {
-                        Label("Delete", systemImage: "trash")
+                        .frame(minHeight: 52)
+                        .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit \(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks")
+                        .contextMenu {
+                            Button(role: .destructive) { onDelete(entry) } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                        Hairline()
                     }
+                    Button(action: onAdd) {
+                        HStack(spacing: 12) {
+                            PlusMark(size: 28)
+                            Text("Add a drink to this day").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                        }
+                        .frame(minHeight: 52)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a drink to \(day.longTitle)")
                 }
-                Hairline()
             }
-            Button(action: onAdd) {
-                HStack(spacing: 12) {
-                    PlusMark(size: 28)
-                    Text("Add a drink to this day").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
-                }
-                .frame(minHeight: 52)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Add a drink to \(day.longTitle)")
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
+
+    /// The date line and one row.
+    static let minHeight: CGFloat = 85
 }

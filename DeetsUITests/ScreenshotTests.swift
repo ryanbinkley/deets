@@ -87,7 +87,7 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["Meditate"].tap()
         XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 5))
         sleep(1)
-        snap("11-meditation")
+        snap("40-meditation")
         let setGoal = app.buttons["Set a goal"]
         let goal = setGoal.exists ? setGoal : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal this'")).firstMatch
         if goal.waitForExistence(timeout: 3) {
@@ -95,14 +95,15 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
             app.buttons["More"].tap()
             sleep(1)
-            snap("12-meditation-goal")
+            snap("41-meditation-goal")
             app.buttons["Save"].tap()
             sleep(1)
-            snap("13-meditation-with-goal")
+            snap("42-meditation-with-goal")
         }
+        // The page doesn't scroll: a swipe on the year picks days, and the details follow.
         app.swipeUp()
         sleep(1)
-        snap("14-meditation-scrolled")
+        snap("43-meditation-swiped")
     }
 
     /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.

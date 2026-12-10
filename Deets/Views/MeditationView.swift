@@ -4,6 +4,9 @@ import DeetsCore
 /// A year of meditation from Apple Health: one row per month, one dot per day. A small violet dot
 /// is one session, a bigger one two (or more); a missed day is left blank. Tap or drag across the
 /// year to see a day's sessions. Above the year, the goal (sessions or minutes a month or a year).
+///
+/// Like History, the page doesn't scroll: the month rows give a little on shorter phones and the
+/// day's sessions take the room that's left.
 struct MeditationView: View {
     @ObservedObject private var health = MindfulHealth.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -45,7 +48,9 @@ struct MeditationView: View {
                 }
                 Spacer()
             case .asked:
-                ScrollView { yearView(days, today: today).padding(.horizontal, 24).padding(.bottom, 24) }
+                yearView(days, today: today)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .onChange(of: year) { _, _ in selected = nil }
@@ -77,17 +82,17 @@ struct MeditationView: View {
             .accessibilityElement(children: .combine)
 
             if y.sessions > 0 {
-                note("Twice on \(y.twiceDays) day\(y.twiceDays == 1 ? "" : "s") · once on \(y.onceDays) · missed \(y.missedDays)")
-                    .padding(.top, 8)
+                // The summary doubles as the key: a big dot for twice, a small one for once.
+                SummaryKey(year: y).padding(.top, 8)
                 note(hoursLine(y, thisYear: thisYear)).padding(.top, 3)
             }
 
             if thisYear {
                 if let goal {
                     GoalBlock(goal: goal, progress: goal.progress(days, today: today)) { editingGoal = true }
-                        .padding(.top, 24)
+                        .padding(.top, 16)
                 } else if !days.isEmpty {
-                    SetGoalRow { editingGoal = true }.padding(.top, 16)
+                    SetGoalRow { editingGoal = true }.padding(.top, 6)
                 }
             }
 
@@ -102,22 +107,23 @@ struct MeditationView: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                            pick(at: drag.location, width: geo.size.width, today: today)
+                            pick(at: drag.location, size: geo.size, today: today)
                         })
                 }
             }
             .sensoryFeedback(.selection, trigger: day)
-            .padding(.top, 24)
-
-            Legend().padding(.top, 14)
+            .padding(.top, 20)
+            // The year gets its full height first; the day's sessions make do with the rest.
+            .layoutPriority(1)
 
             if days.isEmpty && health.loaded {
                 note("No sessions in Apple Health yet. In TM, turn on Settings › Tracking and calendar › Apple Health › Mindful Minutes. If they’re in Health but not here, check Settings › Privacy & Security › Health › Deets.")
-                    .padding(.top, 20)
+                    .padding(.top, 14)
             }
 
             MeditationDayDetail(day: day, sessions: days.sessions(on: day), isToday: day == today)
-                .padding(.top, 24)
+                .padding(.top, 16)
+                .frame(minHeight: MeditationDayDetail.minHeight + 16, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -140,9 +146,9 @@ struct MeditationView: View {
     }
 
     /// The day under a finger on the year grid; future days aren't picked.
-    private func pick(at point: CGPoint, width: CGFloat, today: Day) {
-        let month = min(12, max(1, Int(point.y / MeditationMonthRow.height) + 1))
-        let pitch = (width - MeditationMonthRow.labelWidth - MeditationMonthRow.totalWidth) / 31
+    private func pick(at point: CGPoint, size: CGSize, today: Day) {
+        let month = min(12, max(1, Int(point.y / (size.height / 12)) + 1))
+        let pitch = (size.width - MeditationMonthRow.labelWidth - MeditationMonthRow.totalWidth) / 31
         let first = Day(year: year, month: month, day: 1)
         let next = month == 12 ? Day(year: year + 1, month: 1, day: 1) : Day(year: year, month: month + 1, day: 1)
         let d = min(first.days(to: next), max(1, Int((point.x - MeditationMonthRow.labelWidth) / pitch) + 1))
@@ -192,8 +198,8 @@ private struct ConnectHealth: View {
     }
 }
 
-/// The goal for this month or year: done so far, a bar with a tick where an even pace would be,
-/// and how far ahead or behind that pace.
+/// The goal for this month or year on one line, "48 of 60 sessions this month … 3 sessions ahead",
+/// over a bar with a tick where an even pace would be. Tap to change it.
 private struct GoalBlock: View {
     let goal: MeditationGoal
     let progress: MeditationGoal.Progress
@@ -201,19 +207,22 @@ private struct GoalBlock: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    SectionLabel("Goal · this \(goal.period.rawValue)")
-                    Spacer()
-                    Text("Change").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(shown(progress.done)).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.ink)
-                    Text("of \(MeditationGoal.amountText(goal.amount, goal.measure))")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(shown(progress.done)).font(.system(size: 15)).foregroundStyle(Theme.ink)
+                    Text("of \(MeditationGoal.amountText(goal.amount, goal.measure)) this \(goal.period.rawValue)")
                         .font(.system(size: 15, weight: .light))
                         .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(goal.paceText(progress))
+                        .font(.system(size: 13, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .light))
+                        .foregroundStyle(Theme.muted)
                 }
-                .padding(.top, 8)
                 GeometryReader { geo in
                     let w = geo.size.width
                     ZStack(alignment: .leading) {
@@ -226,17 +235,12 @@ private struct GoalBlock: View {
                     .frame(height: 12)
                 }
                 .frame(height: 12)
-                .padding(.top, 10)
-                Text("\(goal.paceText(progress)) · \(progress.daysLeft) day\(progress.daysLeft == 1 ? "" : "s") left")
-                    .font(.system(size: 13, weight: .light))
-                    .foregroundStyle(Theme.muted)
-                    .padding(.top, 8)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal this \(goal.period.rawValue): \(shown(progress.done)) of \(MeditationGoal.amountText(goal.amount, goal.measure)). \(goal.paceText(progress)).")
+        .accessibilityLabel("Goal this \(goal.period.rawValue): \(shown(progress.done)) of \(MeditationGoal.amountText(goal.amount, goal.measure)). \(goal.paceText(progress)), \(progress.daysLeft) day\(progress.daysLeft == 1 ? "" : "s") left.")
         .accessibilityHint("Change the goal")
         .accessibilityAddTraits(.isButton)
     }
@@ -254,12 +258,12 @@ private struct SetGoalRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                PlusMark(size: 28, color: Theme.meditate)
+                PlusMark(size: 24, color: Theme.meditate)
                 Text("Set a goal").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
                 Spacer()
                 Text("sessions or minutes").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
             }
-            .frame(minHeight: 52)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -267,23 +271,27 @@ private struct SetGoalRow: View {
     }
 }
 
-private struct Legend: View {
+/// "● Twice on 279 days · • once on 38 · missed 17": the summary, with the dots as the key.
+private struct SummaryKey: View {
+    let year: MeditationYear
+
     var body: some View {
-        HStack(spacing: 16) {
-            item(4.4, "twice")
-            item(2.4, "once")
-            Text("blank: missed")
+        HStack(spacing: 5) {
+            dot(MeditationMonthRow.radius(2))
+            Text("Twice on \(year.twiceDays) day\(year.twiceDays == 1 ? "" : "s") ·")
+            dot(MeditationMonthRow.radius(1))
+            Text("once on \(year.onceDays) · missed \(year.missedDays)")
         }
-        .font(.system(size: 11, weight: .light))
+        .font(.system(size: 13, weight: .light))
         .foregroundStyle(Theme.muted)
-        .accessibilityHidden(true)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Twice on \(year.twiceDays) days, once on \(year.onceDays), missed \(year.missedDays)")
     }
 
-    private func item(_ r: CGFloat, _ label: String) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(Theme.meditate).frame(width: r * 2, height: r * 2).frame(width: 10, height: 10)
-            Text(label)
-        }
+    private func dot(_ r: CGFloat) -> some View {
+        Circle().fill(Theme.meditate).frame(width: r * 2, height: r * 2).frame(width: 9, height: 9)
     }
 }
 
@@ -295,7 +303,9 @@ private struct MeditationMonthRow: View {
     let selected: Day
     let total: Int
 
+    /// 26 points a month, down to 20 on shorter phones.
     static let height: CGFloat = 26
+    static let minHeight: CGFloat = 20
     static let labelWidth: CGFloat = 28
     static let totalWidth: CGFloat = 34
     private static let bleed: CGFloat = 10
@@ -349,7 +359,7 @@ private struct MeditationMonthRow: View {
                 .frame(width: geo.size.width + 2 * bleed, height: geo.size.height)
                 .offset(x: -bleed)
             }
-            .frame(height: Self.height)
+            .frame(minHeight: Self.minHeight, maxHeight: Self.height)
             Text(total > 0 ? Format.whole(Double(total)) : "—")
                 .font(.system(size: 11, weight: .light))
                 .foregroundStyle(total > 0 ? Theme.ink : Theme.muted)
@@ -375,34 +385,43 @@ private struct MeditationDayDetail: View {
             }
             .foregroundStyle(Theme.ink)
             Hairline().padding(.top, 10)
-            if sessions.isEmpty {
-                Text(isToday ? "None yet today" : "No sessions in Apple Health")
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(Theme.muted)
-                    .frame(minHeight: 52)
-                Hairline()
-            }
-            ForEach(sessions, id: \.self) { session in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.start.formatted(date: .omitted, time: .shortened))
-                            .font(.system(size: 16, weight: .light))
-                            .foregroundStyle(Theme.ink)
-                        Text(session.source.isEmpty ? "Apple Health" : session.source)
-                            .font(.system(size: 13, weight: .light))
+            // Room for at least one session; a busy day's list scrolls here, not the page.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if sessions.isEmpty {
+                        Text(isToday ? "None yet today" : "No sessions in Apple Health")
+                            .font(.system(size: 15, weight: .light))
                             .foregroundStyle(Theme.muted)
+                            .frame(minHeight: 52)
+                        Hairline()
                     }
-                    Spacer()
-                    Text("\(Int(session.minutes.rounded())) min")
-                        .font(.system(size: 15, weight: .light))
-                        .foregroundStyle(Theme.muted)
+                    ForEach(sessions, id: \.self) { session in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(session.start.formatted(date: .omitted, time: .shortened))
+                                    .font(.system(size: 16, weight: .light))
+                                    .foregroundStyle(Theme.ink)
+                                Text(session.source.isEmpty ? "Apple Health" : session.source)
+                                    .font(.system(size: 13, weight: .light))
+                                    .foregroundStyle(Theme.muted)
+                            }
+                            Spacer()
+                            Text("\(Int(session.minutes.rounded())) min")
+                                .font(.system(size: 15, weight: .light))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        .frame(minHeight: 52)
+                        .accessibilityElement(children: .combine)
+                        Hairline()
+                    }
                 }
-                .frame(minHeight: 52)
-                .accessibilityElement(children: .combine)
-                Hairline()
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
+
+    /// The date line and one row.
+    static let minHeight: CGFloat = 85
 
     private func summary(_ minutes: Int) -> String {
         switch sessions.count {
