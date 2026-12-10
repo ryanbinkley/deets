@@ -114,7 +114,11 @@ final class ScreenshotTests: XCTestCase {
         if makeSleepPlans.waitForExistence(timeout: 3) {
             makeSleepPlans.tap()
             XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
-            app.buttons["Lowest heart rate"].tap()
+            // The on/off circle is a button with the toggle trait, which iOS 17 shows to tests as a
+            // toggle rather than a button.
+            let lowestHR = [app.toggles, app.switches, app.buttons].map { $0["Lowest heart rate"] }
+                .first { $0.exists } ?? app.buttons["Lowest heart rate"]
+            lowestHR.tap()
             sleep(1)
             snap("51-sleep-plans")
             app.buttons["Save"].tap()
