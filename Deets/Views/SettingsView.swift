@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import AuthenticationServices
 import DeetsCore
 
 struct SettingsView: View {
@@ -13,6 +14,9 @@ struct SettingsView: View {
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("showWHO") private var showWHO = true
     @AppStorage("showMeditation") private var showMeditation = true
+    @AppStorage("showSleep") private var showSleep = true
+    @Environment(\.webAuthenticationSession) private var webAuth
+    @ObservedObject private var oura = OuraLink.shared
     @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
     @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
 
@@ -160,12 +164,37 @@ struct SettingsView: View {
                     row("Meditation") {
                         Toggle("Meditation", isOn: $showMeditation).labelsHidden().tint(Theme.ink)
                     }
+                    row("Sleep") {
+                        Toggle("Sleep", isOn: $showSleep).labelsHidden().tint(Theme.ink)
+                    }
                 }
-                Text("Meditation reads your sessions from Apple Health. They stay there, on your iPhone, and aren’t copied to iCloud.")
+                Text("Meditation and Sleep read from Apple Health. What they read stays there, on your iPhone, and isn’t copied to iCloud.")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
+
+                if oura.isAvailable {
+                    group("Oura") {
+                        row(oura.isConnected ? "Connected" : "Oura account") {
+                            if oura.isConnected {
+                                Button("Disconnect") { oura.disconnect() }
+                                    .foregroundStyle(Theme.muted)
+                            } else {
+                                Button(oura.busy ? "Connecting…" : "Connect Oura") {
+                                    Task { await oura.connect(using: webAuth) }
+                                }
+                                .disabled(oura.busy)
+                                .foregroundStyle(Theme.ink)
+                            }
+                        }
+                    }
+                    Text(oura.problem ?? "Adds sleep score, restfulness and HRV to Sleep. Signing in goes through Deets’ small helper; your sleep comes straight from Oura to this iPhone and isn’t kept anywhere else.")
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(oura.problem == nil ? Theme.muted : Theme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
 
                 group("General") {
                     row("Units") {

@@ -7,14 +7,15 @@ enum AppTab: String, CaseIterable {
     case today = "Today", history = "History", trends = "Trends"
 }
 
-/// The sections along the bottom, each with its own color. More to come (sleep, workouts, weight).
+/// The sections along the bottom, each with its own color. More to come (workouts, weight).
 enum AppSection: String, CaseIterable {
-    case drinks = "Drinks", meditate = "Meditate"
+    case drinks = "Drinks", meditate = "Meditate", sleep = "Sleep"
 
     var color: Color {
         switch self {
         case .drinks: return Theme.accent
         case .meditate: return Theme.meditate
+        case .sleep: return Theme.sleep
         }
     }
 }
@@ -37,6 +38,7 @@ struct RootView: View {
     @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
     @AppStorage("onboarded") private var onboarded = false
     @AppStorage("showMeditation") private var showMeditation = true
+    @AppStorage("showSleep") private var showSleep = true
 
     @State private var section: AppSection = .drinks
     @State private var tab: AppTab = .today
@@ -54,7 +56,7 @@ struct RootView: View {
     @State private var lastEntry: Entry?
 
     private var sections: [AppSection] {
-        AppSection.allCases.filter { $0 != .meditate || showMeditation }
+        AppSection.allCases.filter { ($0 != .meditate || showMeditation) && ($0 != .sleep || showSleep) }
     }
 
     var body: some View {
@@ -63,6 +65,7 @@ struct RootView: View {
                 switch section {
                 case .drinks: drinks
                 case .meditate: MeditationView()
+                case .sleep: SleepView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -74,6 +77,9 @@ struct RootView: View {
         .background(Theme.paper.ignoresSafeArea())
         .onChange(of: showMeditation) { _, on in
             if !on && section == .meditate { section = .drinks }
+        }
+        .onChange(of: showSleep) { _, on in
+            if !on && section == .sleep { section = .drinks }
         }
         .overlay(alignment: .bottom) {
             if let toast {

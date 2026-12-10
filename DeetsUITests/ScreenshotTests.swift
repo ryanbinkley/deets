@@ -104,6 +104,35 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         sleep(1)
         snap("43-meditation-swiped")
+
+        // Sleep, from (made-up) Apple Health nights with Oura scores, and its plans.
+        app.buttons["Sleep"].tap()
+        XCTAssertTrue(app.buttons["Night before"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("50-sleep-night")
+        let makeSleepPlans = app.buttons["Make sleep plans"]
+        if makeSleepPlans.waitForExistence(timeout: 3) {
+            makeSleepPlans.tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            app.buttons["Lowest heart rate"].tap()
+            sleep(1)
+            snap("51-sleep-plans")
+            app.buttons["Save"].tap()
+            sleep(1)
+            snap("52-sleep-with-plans")
+        }
+        app.buttons["Night before"].tap()
+        sleep(1)
+        snap("53-sleep-night-before")
+        app.buttons["Year"].tap()
+        sleep(1)
+        snap("54-sleep-year")
+        let scoreChip = app.buttons["Score"]
+        if scoreChip.waitForExistence(timeout: 3) {
+            scoreChip.tap()
+            sleep(1)
+            snap("55-sleep-year-score")
+        }
     }
 
     /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.
