@@ -9,8 +9,9 @@ one directly:
    instead of creating a new one each time (Apple allows only a few). Anyone holding ASC_KEY_P8 can
    already sign builds for this team, so deriving from it exposes nothing new.
 2. Find that certificate on the team, or create it the first time.
-3. Recreate the App Store provisioning profile for the app's bundle ID, so it always carries the
-   App ID's current capabilities (iCloud, push).
+3. Make sure the App ID has the capabilities the app's entitlements ask for that aren't on yet
+   (HealthKit, for Meditation), then recreate the App Store provisioning profile for it, so the
+   profile always carries the App ID's current capabilities (iCloud, push, HealthKit).
 4. Write a .p12 for the keychain and install the profile where Xcode looks for it.
 
 Env in: KEY_PATH, CLEAN_KEY_ID, CLEAN_ISSUER_ID, BUNDLE_ID, RUNNER_TEMP, GITHUB_ENV.
@@ -205,6 +206,28 @@ def bundle_id_resource(token, bundle):
     fail(f"No App ID {bundle} in Certificates, Identifiers & Profiles > Identifiers. Register it (docs/APPLE_SETUP.md step 3).")
 
 
+# Capabilities the app needs that this script turns on itself if they're missing. iCloud and push
+# were ticked by hand when the App ID was registered (docs/APPLE_SETUP.md).
+NEEDED_CAPABILITIES = ("HEALTHKIT",)
+
+
+def ensure_capabilities(token, bundle_resource_id):
+    listing = call(token, "GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=200")
+    have = {item["attributes"].get("capabilityType") for item in listing.get("data", [])}
+    for capability in NEEDED_CAPABILITIES:
+        if capability in have:
+            continue
+        try:
+            call(token, "POST", "/bundleIdCapabilities", {"data": {
+                "type": "bundleIdCapabilities",
+                "attributes": {"capabilityType": capability},
+                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}}}})
+        except AppleError as e:
+            fail(f"Couldn't turn on {capability} for the App ID ({e}). In Certificates, Identifiers & Profiles > "
+                 "Identifiers, open the app, tick HealthKit, save, then run the build again.")
+        print(f"Turned on {capability} for the App ID.")
+
+
 def recreate_profile(token, bundle_resource_id, cert_id):
     old = call(token, "GET", f"/profiles?filter[name]={urllib.parse.quote(PROFILE_NAME)}&limit=200")
     for item in old.get("data", []):
@@ -230,6 +253,7 @@ def main():
     try:
         cert_id, cert = find_or_create_certificate(token, key)
         bundle_resource_id = bundle_id_resource(token, bundle)
+        ensure_capabilities(token, bundle_resource_id)
         uuid, profile = recreate_profile(token, bundle_resource_id, cert_id)
     except AppleError as e:
         fail(f"App Store Connect refused a signing request ({e}).")

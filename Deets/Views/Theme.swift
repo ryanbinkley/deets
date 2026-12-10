@@ -5,6 +5,11 @@ import DeetsCore
 /// Black, white and one accent. Dark mode flips paper and ink.
 enum Theme {
     static let accent = Color(light: 0xFF4D1A, dark: 0xFF4D1A)
+    /// One bright color per section, a step off the primaries: drinks are the accent (tangerine).
+    static let meditate = Color(light: 0x8A4DFF, dark: 0x8A4DFF)    // violet
+    static let sleep = Color(light: 0x2F6BFF, dark: 0x2F6BFF)       // cobalt
+    static let move = Color(light: 0x0FA855, dark: 0x1FD173)        // green, deeper on white
+    static let weight = Color(light: 0xF0A000, dark: 0xFFB627)      // marigold, deeper on white
     static let ink = Color(light: 0x111111, dark: 0xF2F2F2)
     static let muted = Color(light: 0x6B6B6B, dark: 0x9A9A9A)
     static let line = Color(light: 0xEAEAEA, dark: 0x262626)
@@ -73,12 +78,13 @@ struct Hairline: View {
 /// The orange-ringed "+" used on every add button.
 struct PlusMark: View {
     var size: CGFloat = 34
+    var color: Color = Theme.accent
     var body: some View {
         Text("+")
             .font(.system(size: size * 0.62, weight: .ultraLight))
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(color)
             .frame(width: size, height: size)
-            .overlay(Circle().stroke(Theme.accent, lineWidth: 1.25))
+            .overlay(Circle().stroke(color, lineWidth: 1.25))
             .accessibilityHidden(true)
     }
 }
@@ -141,4 +147,31 @@ struct ToastView: View {
 struct UsualEdit: Identifiable {
     let id = UUID()
     let recipe: DrinkRecipe
+}
+
+/// ‹ 2026 › — the year shown on History and Meditation.
+struct YearPicker: View {
+    @Binding var year: Int
+    let first: Int
+    let last: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { year -= 1 } label: { chevron("chevron.left", enabled: year > first) }
+                .disabled(year <= first)
+                .accessibilityLabel("Previous year")
+            Text(String(year)).font(.system(size: 15))
+            Button { year += 1 } label: { chevron("chevron.right", enabled: year < last) }
+                .disabled(year >= last)
+                .accessibilityLabel("Next year")
+        }
+        .foregroundStyle(Theme.ink)
+    }
+
+    private func chevron(_ name: String, enabled: Bool) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .light))
+            .foregroundStyle(enabled ? Theme.muted : Theme.line)
+            .frame(width: 40, height: 44)
+    }
 }

@@ -2,8 +2,21 @@ import SwiftUI
 import SwiftData
 import DeetsCore
 
+/// The pages inside Drinks: swipe between them, or tap their names at the top.
 enum AppTab: String, CaseIterable {
     case today = "Today", history = "History", trends = "Trends"
+}
+
+/// The sections along the bottom, each with its own color. More to come (sleep, workouts, weight).
+enum AppSection: String, CaseIterable {
+    case drinks = "Drinks", meditate = "Meditate"
+
+    var color: Color {
+        switch self {
+        case .drinks: return Theme.accent
+        case .meditate: return Theme.meditate
+        }
+    }
 }
 
 /// Opens Log a drink set to a particular day.
@@ -23,8 +36,11 @@ struct RootView: View {
     @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
     @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
     @AppStorage("onboarded") private var onboarded = false
+    @AppStorage("showMeditation") private var showMeditation = true
 
+    @State private var section: AppSection = .drinks
     @State private var tab: AppTab = .today
+    @State private var historyYear = AppClock.today.year
     @State private var logRequest: LogRequest?
     @State private var showSettings = false
     @State private var showOnboarding = false
@@ -37,25 +53,28 @@ struct RootView: View {
     @State private var toast: String?
     @State private var lastEntry: Entry?
 
+    private var sections: [AppSection] {
+        AppSection.allCases.filter { $0 != .meditate || showMeditation }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Swipe sideways between Today, History and Trends (or tap the tab bar).
-            TabView(selection: $tab) {
-                TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
-                          onSettings: { showSettings = true },
-                          onMakePlan: { showPlanMaker = true },
-                          onAdjustPlan: { adjusting = PlanRecordStore.current(records)?.record })
-                    .tag(AppTab.today)
-                HistoryView(onLog: { logRequest = LogRequest(day: $0) })
-                    .tag(AppTab.history)
-                TrendsView()
-                    .tag(AppTab.trends)
+            Group {
+                switch section {
+                case .drinks: drinks
+                case .meditate: MeditationView()
+                }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            TabBar(tab: $tab)
+            // With only Drinks turned on there's nothing to switch to, so no bar.
+            if sections.count > 1 {
+                SectionBar(section: $section, sections: sections)
+            }
         }
         .background(Theme.paper.ignoresSafeArea())
+        .onChange(of: showMeditation) { _, on in
+            if !on && section == .meditate { section = .drinks }
+        }
         .overlay(alignment: .bottom) {
             if let toast {
                 ToastView(text: toast, onUndo: undo)
@@ -102,6 +121,47 @@ struct RootView: View {
         }
     }
 
+    /// Today, History and Trends: their names along the top (with Settings or the year beside
+    /// them), and a sideways swipe between them.
+    private var drinks: some View {
+        let today = AppClock.today
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                DrinksTabs(tab: $tab)
+                Spacer(minLength: 8)
+                switch tab {
+                case .today:
+                    Button { showSettings = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 18, weight: .light))
+                            .frame(width: 44, height: 44, alignment: .trailing)
+                    }
+                    .accessibilityLabel("Settings")
+                case .history:
+                    YearPicker(year: $historyYear, first: min(entries.totals.firstDay?.year ?? today.year, today.year),
+                               last: today.year)
+                case .trends:
+                    Text(String(today.year)).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.muted)
+                }
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(height: 44)
+            .padding(.horizontal, 24)
+
+            TabView(selection: $tab) {
+                TodayView(onLog: { logRequest = LogRequest(day: AppClock.today) },
+                          onMakePlan: { showPlanMaker = true },
+                          onAdjustPlan: { adjusting = PlanRecordStore.current(records)?.record })
+                    .tag(AppTab.today)
+                HistoryView(year: $historyYear, onLog: { logRequest = LogRequest(day: $0) })
+                    .tag(AppTab.history)
+                TrendsView()
+                    .tag(AppTab.trends)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+        }
+    }
+
     /// A quick action logs straight away (with Undo); a check-in opens Log a drink (one day)
     /// or the day-by-day list (a week or month).
     private func handlePending() {
@@ -109,6 +169,7 @@ struct RootView: View {
         actions.pending = nil
         switch action {
         case .log(let recipe):
+            section = .drinks
             tab = .today
             logRequest = nil
             let entry = Entry(day: AppClock.today, recipe: recipe)
@@ -117,6 +178,7 @@ struct RootView: View {
             lastEntry = entry
             toast = "\(recipe.name) · \(Format.amount(entry.standardDrinks)) added to today"
         case .checkIn(let from, let through):
+            section = .drinks
             logRequest = nil
             showSettings = false
             // One night opens Log a drink, unless the plan has rules to ask about too.
@@ -151,21 +213,45 @@ struct RootView: View {
     }
 }
 
-struct TabBar: View {
+/// "Today  History  Trends" at the top of Drinks: the page you're on is dark, the others grey.
+struct DrinksTabs: View {
     @Binding var tab: AppTab
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ForEach(AppTab.allCases, id: \.self) { item in
+                Button { withAnimation(.easeOut(duration: 0.3)) { tab = item } } label: {
+                    Text(item.rawValue)
+                        .font(.system(size: 17, weight: tab == item ? .semibold : .regular))
+                        .foregroundStyle(tab == item ? Theme.ink : Theme.muted)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.rawValue)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// The sections along the bottom; the one you're in has a dot in its color.
+struct SectionBar: View {
+    @Binding var section: AppSection
+    let sections: [AppSection]
 
     var body: some View {
         VStack(spacing: 0) {
             Hairline()
             HStack {
-                ForEach(AppTab.allCases, id: \.self) { item in
-                    Button { withAnimation(.easeOut(duration: 0.3)) { tab = item } } label: {
+                ForEach(sections, id: \.self) { item in
+                    Button { section = item } label: {
                         VStack(spacing: 5) {
                             Text(item.rawValue)
-                                .font(.system(size: 13, weight: tab == item ? .medium : .regular))
-                                .foregroundStyle(tab == item ? Theme.ink : Theme.muted)
+                                .font(.system(size: 13, weight: section == item ? .medium : .regular))
+                                .foregroundStyle(section == item ? Theme.ink : Theme.muted)
                             Circle()
-                                .fill(tab == item ? Theme.accent : Color.clear)
+                                .fill(section == item ? item.color : Color.clear)
                                 .frame(width: 4, height: 4)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -173,7 +259,7 @@ struct TabBar: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(item.rawValue)
-                    .accessibilityAddTraits(tab == item ? .isSelected : [])
+                    .accessibilityAddTraits(section == item ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 24)

@@ -10,7 +10,6 @@ struct TodayView: View {
     @Query private var records: [PlanRecord]
     @Query private var checks: [RuleCheck]
     let onLog: () -> Void
-    let onSettings: () -> Void
     let onMakePlan: () -> Void
     var onAdjustPlan: () -> Void = {}
 
@@ -22,17 +21,6 @@ struct TodayView: View {
         let scale = DotScale(values: totals.values(inYear: today.year))
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Deets").font(.system(size: 17, weight: .semibold))
-                Spacer()
-                Button(action: onSettings) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 18, weight: .light))
-                        .frame(width: 44, height: 44, alignment: .trailing)
-                }
-                .accessibilityLabel("Settings")
-            }
-            .foregroundStyle(Theme.ink)
             Text(today.longTitle)
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)

@@ -18,3 +18,8 @@ Things decided during testing to come back to at launch.
 - **Privacy.** Deets handles health information: add a privacy policy URL and fill in App Privacy in
   App Store Connect (data stays on the device and in the user's iCloud; nothing is collected once
   testing is off).
+- **Apple Health (Meditation).** Keep health data read from HealthKit out of iCloud and off any
+  server (Apple's rule; Deets keeps meditation sessions in memory only). The privacy policy must say
+  what's read from Health and that it stays on the phone. In App Privacy, HealthKit data that never
+  leaves the device isn't "collected". App Review checks that the HealthKit purpose text matches what
+  the app does, and that HealthKit isn't used for advertising.

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Query private var records: [PlanRecord]
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("showWHO") private var showWHO = true
+    @AppStorage("showMeditation") private var showMeditation = true
     @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
     @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
 
@@ -154,6 +155,17 @@ struct SettingsView: View {
                             .padding(.top, 8)
                     }
                 }
+
+                group("Sections") {
+                    row("Meditation") {
+                        Toggle("Meditation", isOn: $showMeditation).labelsHidden().tint(Theme.ink)
+                    }
+                }
+                Text("Meditation reads your sessions from Apple Health. They stay there, on your iPhone, and aren’t copied to iCloud.")
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
 
                 group("General") {
                     row("Units") {

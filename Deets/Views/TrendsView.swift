@@ -36,14 +36,6 @@ struct TrendsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Trends").font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    Text(String(year)).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.muted)
-                }
-                .foregroundStyle(Theme.ink)
-                .frame(height: 44)
-
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(Format.whole(t.projectedYearEnd))
                         .font(.system(size: 72, weight: .ultraLight))

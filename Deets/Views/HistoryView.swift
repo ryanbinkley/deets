@@ -8,9 +8,9 @@ import DeetsCore
 struct HistoryView: View {
     @Environment(\.modelContext) private var context
     @Query private var entries: [Entry]
+    @Binding var year: Int
     let onLog: (Day) -> Void
 
-    @State private var year = AppClock.today.year
     @State private var selected: Day?
     @State private var editing: Entry?
 
@@ -21,24 +21,10 @@ struct HistoryView: View {
         let yearValues = totals.values(inYear: year)
         let scale = DotScale(values: yearValues)
         let drinkDays = t.daily.prefix(t.finishedDays).filter { $0 > 0 }.count
-        let firstYear = min(totals.firstDay?.year ?? today.year, today.year)
         let day = selected ?? defaultDay(totals: totals, today: today)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("History").font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    Button { changeYear(-1) } label: { chevron("chevron.left", enabled: year > firstYear) }
-                        .disabled(year <= firstYear)
-                        .accessibilityLabel("Previous year")
-                    Text(String(year)).font(.system(size: 15))
-                    Button { changeYear(1) } label: { chevron("chevron.right", enabled: year < today.year) }
-                        .disabled(year >= today.year)
-                        .accessibilityLabel("Next year")
-                }
-                .foregroundStyle(Theme.ink)
-
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(Format.amount(yearValues.reduce(0, +)))
                         .font(.system(size: 56, weight: .ultraLight))
@@ -46,7 +32,7 @@ struct HistoryView: View {
                     Text("standard drinks").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
                 }
                 .foregroundStyle(Theme.ink)
-                .padding(.top, 20)
+                .padding(.top, 12)
                 Text("\(drinkDays) days with drinks · \(t.trackedDays - drinkDays) dry days")
                     .font(.system(size: 13, weight: .light))
                     .foregroundStyle(Theme.muted)
@@ -77,13 +63,7 @@ struct HistoryView: View {
             .padding(.bottom, 24)
         }
         .sheet(item: $editing) { entry in DrinkEditor(mode: .entry(entry)) }
-    }
-
-    private func chevron(_ name: String, enabled: Bool) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 15, weight: .light))
-            .foregroundStyle(enabled ? Theme.muted : Theme.line)
-            .frame(width: 44, height: 44)
+        .onChange(of: year) { _, _ in selected = nil }
     }
 
     /// The day under a finger on the year grid; future days aren't picked.
@@ -96,11 +76,6 @@ struct HistoryView: View {
         let day = Day(year: year, month: month, day: d)
         guard day <= today, day != selected else { return }
         selected = day
-    }
-
-    private func changeYear(_ delta: Int) {
-        year += delta
-        selected = nil
     }
 
     /// The most recent drinking day in the year (today if none).

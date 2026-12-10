@@ -82,6 +82,27 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         sleep(1)
         snap("08-trends-scrolled")
+
+        // Meditation, from (made-up) Apple Health sessions, and its goal.
+        app.buttons["Meditate"].tap()
+        XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("11-meditation")
+        let setGoal = app.buttons["Set a goal"]
+        let goal = setGoal.exists ? setGoal : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal this'")).firstMatch
+        if goal.waitForExistence(timeout: 3) {
+            goal.tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            app.buttons["More"].tap()
+            sleep(1)
+            snap("12-meditation-goal")
+            app.buttons["Save"].tap()
+            sleep(1)
+            snap("13-meditation-with-goal")
+        }
+        app.swipeUp()
+        sleep(1)
+        snap("14-meditation-scrolled")
     }
 
     /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.
