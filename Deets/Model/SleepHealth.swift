@@ -17,6 +17,8 @@ final class SleepHealth: ObservableObject {
     @Published private(set) var nights: [SleepNight] = []
     @Published private(set) var loaded = false
     @Published private(set) var checked = false
+    /// Why heart rate couldn't be read, in Apple Health's words; shown only in TestFlight builds.
+    @Published private(set) var heartRateProblem: String?
 
     private let store = HKHealthStore()
     private let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
@@ -72,13 +74,22 @@ final class SleepHealth: ObservableObject {
             return SleepSample(start: s.startDate, end: s.endDate, stage: stage, source: s.sourceRevision.source.name)
         }
         let lows = await hourlyLows(from: from)
-        nights = await Task.detached(priority: .userInitiated) {
+        var built = await Task.detached(priority: .userInitiated) {
             var nights = SleepNight.nights(from: samples)
             for i in nights.indices {
                 nights[i].lowestHeartRate = lows.lowest(from: nights[i].bedtime, to: nights[i].wake)
             }
             return nights
         }.value
+        // Recent nights (last night and the plans) still without a lowest get it read directly, in
+        // case the hourly summaries came back empty.
+        let recent = Date().addingTimeInterval(-45 * 86_400)
+        for i in built.indices.reversed() where built[i].wake > recent && built[i].lowestHeartRate == nil {
+            if let low = await lowestReading(from: built[i].bedtime, to: built[i].wake) {
+                built[i].lowestHeartRate = low.bpm
+            }
+        }
+        nights = built
         loaded = true
     }
 
@@ -94,17 +105,33 @@ final class SleepHealth: ObservableObject {
         }
     }
 
-    /// The lowest heart rate in each hour, in one query rather than every reading of the year.
+    /// The lowest heart rate in each hour, rather than every reading of the year. Asked a month at a
+    /// time: one request for three years of readings can fail, and one failed month shouldn't hide
+    /// the others.
     private func hourlyLows(from: Date) async -> HeartRateLows {
-        let query = HKStatisticsCollectionQueryDescriptor(
-            predicate: .quantitySample(type: heartRate, predicate: HKQuery.predicateForSamples(withStart: from, end: nil)),
-            options: .discreteMin,
-            anchorDate: Calendar.current.startOfDay(for: from),
-            intervalComponents: DateComponents(hour: 1))
-        guard let collection = try? await query.result(for: store) else { return HeartRateLows(hourly: []) }
-        let hours: [(start: Date, bpm: Double)] = collection.statistics().compactMap { stats in
-            stats.minimumQuantity().map { (stats.startDate, $0.doubleValue(for: bpm)) }
+        let calendar = Calendar.current
+        let end = Date()
+        var start = calendar.startOfDay(for: from)
+        var hours: [(start: Date, bpm: Double)] = []
+        var problem: String?
+        while start < end {
+            let next = min(end, calendar.date(byAdding: .month, value: 1, to: start) ?? end)
+            let query = HKStatisticsCollectionQueryDescriptor(
+                predicate: .quantitySample(type: heartRate, predicate: HKQuery.predicateForSamples(withStart: start, end: next)),
+                options: .discreteMin,
+                anchorDate: start,
+                intervalComponents: DateComponents(hour: 1))
+            do {
+                let collection = try await query.result(for: store)
+                for stats in collection.statistics() {
+                    if let low = stats.minimumQuantity() { hours.append((start: stats.startDate, bpm: low.doubleValue(for: bpm))) }
+                }
+            } catch {
+                if (error as? HKError)?.code != .errorNoData { problem = problem ?? "Hourly heart rate: \(error.localizedDescription)" }
+            }
+            start = next
         }
+        heartRateProblem = problem
         return HeartRateLows(hourly: hours)
     }
 
@@ -117,7 +144,13 @@ final class SleepHealth: ObservableObject {
         let query = HKSampleQueryDescriptor(
             predicates: [.quantitySample(type: heartRate, predicate: HKQuery.predicateForSamples(withStart: from, end: to))],
             sortDescriptors: [SortDescriptor(\.startDate)])
-        guard let samples = try? await query.result(for: store) else { return nil }
+        let samples: [HKQuantitySample]
+        do {
+            samples = try await query.result(for: store)
+        } catch {
+            heartRateProblem = heartRateProblem ?? "Night's heart rate: \(error.localizedDescription)"
+            return nil
+        }
         let low = samples.min { $0.quantity.doubleValue(for: bpm) < $1.quantity.doubleValue(for: bpm) }
         return low.map { ($0.startDate, $0.quantity.doubleValue(for: bpm)) }
     }

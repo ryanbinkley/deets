@@ -179,6 +179,7 @@ private struct SleepNightPage: View {
     let loaded: Bool
     let onPlans: () -> Void
 
+    @ObservedObject private var health = SleepHealth.shared
     @State private var low: LowReading?
 
     var body: some View {
@@ -232,6 +233,13 @@ private struct SleepNightPage: View {
             .frame(height: Hypnogram.height(n))
             .padding(.top, 18)
         muted(stageLine(n), size: 12).padding(.top, 6)
+        if Testing.isTestingBuild, let problem = health.heartRateProblem {
+            Text(problem)
+                .font(.system(size: 11, weight: .light))
+                .foregroundStyle(Theme.accent)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
     }
 
     private func inBedLine(_ n: SleepNight) -> String {
