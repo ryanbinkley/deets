@@ -757,7 +757,7 @@ private struct SleepNightDetail: View {
 
     /// One measure, or (for nil) time asleep.
     @ViewBuilder private func cell(_ m: SleepMetric?, _ night: SleepNight) -> some View {
-        let value = m.map { $0.value(night) } ?? night.asleep
+        let value: Double? = m == nil ? night.asleep : m!.value(night)
         let plan = m.flatMap { plans?[$0] }.flatMap { $0.isOn ? $0 : nil }
         let met = value.map { v in plan.map { m!.meets(v, $0.target) } ?? true } ?? true
         VStack(spacing: 0) {

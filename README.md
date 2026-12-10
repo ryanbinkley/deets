@@ -19,11 +19,18 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   missed day. Tap or drag for a day's sessions. An optional plan: sessions or minutes a month or a year,
   with how far ahead or behind an even pace. Read only, kept in memory, never copied to iCloud.
   Settings → Sections hides it.
+- **Sleep**: nights read from Apple Health (Oura, Apple Watch or any sleep app). **Last night** shows
+  the stages from bedtime to getting up, time awake, the lowest heart rate and each sleep plan over
+  the last 7 nights; **Year** shows one measure at a time, a cobalt dot per night sized by the value.
+  Plans follow sleep score, restfulness, deep sleep, time awake or lowest heart rate, kept 5 nights a
+  week, every night or on average. **Connect Oura** (optional) adds score, restfulness and HRV from
+  the Oura account; see `docs/OURA_SETUP.md`. Read only, kept in memory, never copied to iCloud.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
-  violet `#8A4DFF`, and for later sleep cobalt `#2F6BFF`, workouts green `#0FA855` (`#1FD173` dark)
+  violet `#8A4DFF`, sleep cobalt `#2F6BFF`, and for later workouts green `#0FA855` (`#1FD173` dark)
   and weight marigold `#F0A000` (`#FFB627` dark).
 - **Settings**: make a new plan, the year's plan, units, DrinkControl import, CSV export.
-- Data stays on the phone and syncs through your own iCloud (SwiftData + CloudKit). No server, no account.
+- Data stays on the phone and syncs through your own iCloud (SwiftData + CloudKit). No account. The
+  only server is the optional Oura sign-in helper (`server/oura`), which handles sign-in and sees no data.
 
 ## How it's built
 
@@ -34,7 +41,9 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
 | `DeetsUITests/` | Walks the main screens on demo data and saves screenshots. |
 | `project.yml` | XcodeGen spec; the Xcode project is generated in CI and never committed. |
 | `.github/workflows/ci.yml` | Core tests → simulator build, UI test and screenshots → TestFlight upload (on `main`). |
+| `server/oura/` | The Oura sign-in helper, a Cloudflare Worker deployed by `.github/workflows/oura-server.yml`. |
 | `docs/APPLE_SETUP.md` | One-time Apple and GitHub setup, doable from an iPad. |
+| `docs/OURA_SETUP.md` | One-time Cloudflare and Oura setup for Connect Oura. |
 
 No Mac is needed: GitHub's macOS runners build, test, sign and upload.
 
@@ -46,6 +55,9 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
   saved twice) count once. Missed days start from January 1 or the first session ever, whichever is
   later, and today is never missed. A plan's pace is measured from the start of today, so the morning
   isn't "behind".
+- **Sleep nights** run noon to noon and are named for the evening they start (to bed at 1 am is still
+  the night before). Each night keeps its main sleep from one source, the one with the most sleep, so
+  a nap or a second device never adds up. Where the Oura account has the night, its numbers win.
 - **Step plans wait for you**: a week that goes over holds the plan where it is for another week.
 - **Year to date** counts finished days, plus today once something is logged today.
 - **Projection** = year to date + the last 13 weeks' daily average × the days left.
