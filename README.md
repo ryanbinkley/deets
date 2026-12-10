@@ -16,7 +16,7 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   History and Trends are named along the top of **Drinks**; swipe or tap between them.
 - **Meditate**: a year of meditation sessions read from Apple Health (Mindful Minutes, which TM and
   most meditation apps write): a small violet dot for one session, a bigger one for two, blank for a
-  missed day. Tap or drag for a day's sessions. An optional goal: sessions or minutes a month or a year,
+  missed day. Tap or drag for a day's sessions. An optional plan: sessions or minutes a month or a year,
   with how far ahead or behind an even pace. Read only, kept in memory, never copied to iCloud.
   Settings → Sections hides it.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
@@ -44,7 +44,7 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
 - Without a drinking plan, a window's plan is the yearly plan spread evenly (`plan × days ÷ days in year`).
 - **Meditation days**: sessions count on the day they start. Sessions that overlap (the same sitting
   saved twice) count once. Missed days start from January 1 or the first session ever, whichever is
-  later, and today is never missed. A goal's pace is measured from the start of today, so the morning
+  later, and today is never missed. A plan's pace is measured from the start of today, so the morning
   isn't "behind".
 - **Step plans wait for you**: a week that goes over holds the plan where it is for another week.
 - **Year to date** counts finished days, plus today once something is logged today.

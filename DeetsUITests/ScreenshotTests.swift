@@ -83,22 +83,22 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         snap("08-trends-scrolled")
 
-        // Meditation, from (made-up) Apple Health sessions, and its goal.
+        // Meditation, from (made-up) Apple Health sessions, and its plan.
         app.buttons["Meditate"].tap()
         XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 5))
         sleep(1)
         snap("40-meditation")
-        let setGoal = app.buttons["Set a goal"]
-        let goal = setGoal.exists ? setGoal : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal this'")).firstMatch
-        if goal.waitForExistence(timeout: 3) {
-            goal.tap()
+        let makePlan = app.buttons["Make a plan"]
+        let plan = makePlan.exists ? makePlan : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan this'")).firstMatch
+        if plan.waitForExistence(timeout: 3) {
+            plan.tap()
             XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
             app.buttons["More"].tap()
             sleep(1)
-            snap("41-meditation-goal")
+            snap("41-meditation-plan")
             app.buttons["Save"].tap()
             sleep(1)
-            snap("42-meditation-with-goal")
+            snap("42-meditation-with-plan")
         }
         // The page doesn't scroll: a swipe on the year picks days, and the details follow.
         app.swipeUp()

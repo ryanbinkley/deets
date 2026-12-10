@@ -42,7 +42,7 @@ public struct MeditationDays: Sendable {
     public var isEmpty: Bool { byDay.isEmpty }
 
     /// Sessions (or minutes) from `from` through `through`, both included.
-    public func total(_ measure: MeditationGoal.Measure, from: Day, through: Day) -> Double {
+    public func total(_ measure: MeditationPlan.Measure, from: Day, through: Day) -> Double {
         byDay.reduce(0) { sum, item in
             guard item.key >= from && item.key <= through else { return sum }
             return sum + (measure == .sessions ? Double(item.value.count) : item.value.reduce(0) { $0 + $1.minutes })
@@ -110,8 +110,8 @@ public struct MeditationYear: Sendable {
     }
 }
 
-/// A simple meditation goal: so many sessions (or minutes) a month (or a year).
-public struct MeditationGoal: Codable, Hashable, Sendable {
+/// A simple meditation plan: so many sessions (or minutes) a month (or a year).
+public struct MeditationPlan: Codable, Hashable, Sendable {
     public enum Measure: String, Codable, CaseIterable, Sendable { case sessions, minutes }
     public enum Period: String, Codable, CaseIterable, Sendable { case month, year }
 
@@ -125,7 +125,7 @@ public struct MeditationGoal: Codable, Hashable, Sendable {
         self.amount = max(0, amount)
     }
 
-    /// How far one tap of − or + moves the goal.
+    /// How far one tap of − or + moves the plan.
     public var step: Double {
         switch (measure, period) {
         case (.sessions, .month): return 1
@@ -142,7 +142,7 @@ public struct MeditationGoal: Codable, Hashable, Sendable {
     }
 
     /// "60 sessions a month", "240 hours a year" (whole hours from 600 minutes up).
-    public var title: String { "\(MeditationGoal.amountText(amount, measure)) a \(period.rawValue)" }
+    public var title: String { "\(MeditationPlan.amountText(amount, measure)) a \(period.rawValue)" }
 
     public static func amountText(_ value: Double, _ measure: Measure) -> String {
         switch measure {
@@ -172,7 +172,7 @@ public struct MeditationGoal: Codable, Hashable, Sendable {
     public struct Progress: Equatable, Sendable {
         /// Done so far this month or year, today included.
         public let done: Double
-        public let goal: Double
+        public let plan: Double
         /// Where an even pace would have you as today starts, so the morning isn't "behind" yet.
         public let expected: Double
         /// Days left after today.
@@ -180,31 +180,31 @@ public struct MeditationGoal: Codable, Hashable, Sendable {
 
         /// Ahead (positive) or behind (negative) an even pace.
         public var ahead: Double { done - expected }
-        public var fraction: Double { goal > 0 ? min(1, done / goal) : 0 }
-        public var expectedFraction: Double { goal > 0 ? min(1, expected / goal) : 0 }
+        public var fraction: Double { plan > 0 ? min(1, done / plan) : 0 }
+        public var expectedFraction: Double { plan > 0 ? min(1, expected / plan) : 0 }
     }
 
     public func progress(_ days: MeditationDays, today: Day) -> Progress {
         let (start, end) = window(today: today)
         let length = Double(start.days(to: end) + 1)
         let elapsed = Double(start.days(to: today))
-        return Progress(done: days.total(measure, from: start, through: today), goal: amount,
+        return Progress(done: days.total(measure, from: start, through: today), plan: amount,
                         expected: amount * elapsed / length, daysLeft: today.days(to: end))
     }
 
     /// "12 sessions ahead", "40 min behind", "Right on pace". Within half a step of even counts as on pace.
     public func paceText(_ p: Progress) -> String {
-        if p.done >= amount { return "Goal reached" }
+        if p.done >= amount { return "Plan met" }
         let gap = p.ahead
         let slack = measure == .sessions ? 0.5 : 5
         if abs(gap) < slack { return "Right on pace" }
-        return "\(MeditationGoal.amountText(abs(gap), measure)) \(gap > 0 ? "ahead" : "behind")"
+        return "\(MeditationPlan.amountText(abs(gap), measure)) \(gap > 0 ? "ahead" : "behind")"
     }
 
-    /// A first goal from the last 90 days (or what there is of them), rounded to the step, so the
+    /// A first plan from the last 90 days (or what there is of them), rounded to the step, so the
     /// suggestion matches what they already do. Twice a day for 20 minutes when there's nothing yet.
-    public static func suggested(measure: Measure, period: Period, days: MeditationDays, today: Day) -> MeditationGoal {
-        let base = MeditationGoal(measure: measure, period: period, amount: 0)
+    public static func suggested(measure: Measure, period: Period, days: MeditationDays, today: Day) -> MeditationPlan {
+        let base = MeditationPlan(measure: measure, period: period, amount: 0)
         let first = days.firstDay ?? today
         let span = max(1, min(90, first.days(to: today)))
         let from = today.adding(days: -span)
@@ -215,6 +215,6 @@ public struct MeditationGoal: Codable, Hashable, Sendable {
         let length = Double(start.days(to: end) + 1)
         let raw = perDay * length
         let s = base.step
-        return MeditationGoal(measure: measure, period: period, amount: max(s, (raw / s).rounded() * s))
+        return MeditationPlan(measure: measure, period: period, amount: max(s, (raw / s).rounded() * s))
     }
 }

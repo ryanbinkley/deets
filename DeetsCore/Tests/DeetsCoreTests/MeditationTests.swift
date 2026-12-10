@@ -72,65 +72,65 @@ final class MeditationTests: XCTestCase {
         XCTAssertEqual(y.monthSessions[1], 56)
     }
 
-    func testGoalPaceStartsFromTheBeginningOfToday() {
+    func testPlanPaceStartsFromTheBeginningOfToday() {
         let today = Day(year: 2026, month: 1, day: 10)
         let days = MeditationDays(sessions: twiceDaily(Day(year: 2026, month: 1, day: 1), Day(year: 2026, month: 1, day: 9)),
                                   calendar: utc)
-        let goal = MeditationGoal(measure: .sessions, period: .month, amount: 60)
-        let p = goal.progress(days, today: today)
+        let plan = MeditationPlan(measure: .sessions, period: .month, amount: 60)
+        let p = plan.progress(days, today: today)
         XCTAssertEqual(p.done, 18)
         XCTAssertEqual(p.expected, 60 * 9 / 31, accuracy: 0.0001)
         XCTAssertEqual(p.daysLeft, 21)
-        XCTAssertEqual(goal.paceText(p), "1 session ahead")   // 18 vs 17.4
+        XCTAssertEqual(plan.paceText(p), "1 session ahead")   // 18 vs 17.4
 
-        let behind = MeditationGoal(measure: .sessions, period: .month, amount: 80).progress(days, today: today)
-        XCTAssertEqual(MeditationGoal(measure: .sessions, period: .month, amount: 80).paceText(behind), "5 sessions behind")
+        let behind = MeditationPlan(measure: .sessions, period: .month, amount: 80).progress(days, today: today)
+        XCTAssertEqual(MeditationPlan(measure: .sessions, period: .month, amount: 80).paceText(behind), "5 sessions behind")
 
-        let minutes = MeditationGoal(measure: .minutes, period: .year, amount: 14_600)
+        let minutes = MeditationPlan(measure: .minutes, period: .year, amount: 14_600)
         let m = minutes.progress(days, today: today)
         XCTAssertEqual(m.done, 360, accuracy: 0.001)
         XCTAssertEqual(m.expected, 360, accuracy: 0.001)
         XCTAssertEqual(minutes.paceText(m), "Right on pace")
-        XCTAssertEqual(MeditationGoal(measure: .sessions, period: .month, amount: 10).paceText(p), "Goal reached")
+        XCTAssertEqual(MeditationPlan(measure: .sessions, period: .month, amount: 10).paceText(p), "Plan met")
     }
 
     func testStepsAndTitles() {
-        var goal = MeditationGoal(measure: .sessions, period: .month, amount: 60)
-        goal.stepAmount(up: true)
-        XCTAssertEqual(goal.amount, 61)
-        goal.stepAmount(up: false)
-        goal.stepAmount(up: false)
-        XCTAssertEqual(goal.amount, 59)
-        XCTAssertEqual(goal.title, "59 sessions a month")
+        var plan = MeditationPlan(measure: .sessions, period: .month, amount: 60)
+        plan.stepAmount(up: true)
+        XCTAssertEqual(plan.amount, 61)
+        plan.stepAmount(up: false)
+        plan.stepAmount(up: false)
+        XCTAssertEqual(plan.amount, 59)
+        XCTAssertEqual(plan.title, "59 sessions a month")
 
-        var minutes = MeditationGoal(measure: .minutes, period: .year, amount: 14_650)
+        var minutes = MeditationPlan(measure: .minutes, period: .year, amount: 14_650)
         minutes.stepAmount(up: true)
         XCTAssertEqual(minutes.amount, 14_700)
         minutes.stepAmount(up: false)
         XCTAssertEqual(minutes.amount, 14_400)
         XCTAssertEqual(minutes.title, "240 hours a year")
 
-        var low = MeditationGoal(measure: .sessions, period: .year, amount: 10)
+        var low = MeditationPlan(measure: .sessions, period: .year, amount: 10)
         low.stepAmount(up: false)
         XCTAssertEqual(low.amount, 10)    // never below one step
-        XCTAssertEqual(MeditationGoal(measure: .minutes, period: .month, amount: 450).title, "450 min a month")
-        XCTAssertEqual(MeditationGoal(measure: .sessions, period: .year, amount: 1).title, "1 session a year")
+        XCTAssertEqual(MeditationPlan(measure: .minutes, period: .month, amount: 450).title, "450 min a month")
+        XCTAssertEqual(MeditationPlan(measure: .sessions, period: .year, amount: 1).title, "1 session a year")
     }
 
-    func testSuggestedGoalMatchesWhatTheyDo() {
+    func testSuggestedPlanMatchesWhatTheyDo() {
         let today = Day(year: 2026, month: 4, day: 10)
         let days = MeditationDays(sessions: twiceDaily(Day(year: 2026, month: 1, day: 1), today.adding(days: -1)), calendar: utc)
-        XCTAssertEqual(MeditationGoal.suggested(measure: .sessions, period: .month, days: days, today: today).amount, 60)
-        XCTAssertEqual(MeditationGoal.suggested(measure: .sessions, period: .year, days: days, today: today).amount, 730)
-        XCTAssertEqual(MeditationGoal.suggested(measure: .minutes, period: .month, days: days, today: today).amount, 1200)
+        XCTAssertEqual(MeditationPlan.suggested(measure: .sessions, period: .month, days: days, today: today).amount, 60)
+        XCTAssertEqual(MeditationPlan.suggested(measure: .sessions, period: .year, days: days, today: today).amount, 730)
+        XCTAssertEqual(MeditationPlan.suggested(measure: .minutes, period: .month, days: days, today: today).amount, 1200)
 
         let none = MeditationDays(sessions: [], calendar: utc)
-        XCTAssertEqual(MeditationGoal.suggested(measure: .sessions, period: .month, days: none, today: today).amount, 60)
+        XCTAssertEqual(MeditationPlan.suggested(measure: .sessions, period: .month, days: none, today: today).amount, 60)
     }
 
-    func testGoalRoundTrips() throws {
-        let goal = MeditationGoal(measure: .minutes, period: .month, amount: 1200)
-        let back = try JSONDecoder().decode(MeditationGoal.self, from: JSONEncoder().encode(goal))
-        XCTAssertEqual(back, goal)
+    func testPlanRoundTrips() throws {
+        let plan = MeditationPlan(measure: .minutes, period: .month, amount: 1200)
+        let back = try JSONDecoder().decode(MeditationPlan.self, from: JSONEncoder().encode(plan))
+        XCTAssertEqual(back, plan)
     }
 }

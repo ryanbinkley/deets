@@ -3,22 +3,23 @@ import DeetsCore
 
 /// A year of meditation from Apple Health: one row per month, one dot per day. A small violet dot
 /// is one session, a bigger one two (or more); a missed day is left blank. Tap or drag across the
-/// year to see a day's sessions. Above the year, the goal (sessions or minutes a month or a year).
+/// year to see a day's sessions. Above the year, the plan (sessions or minutes a month or a year).
 ///
 /// Like History, the page doesn't scroll: the month rows give a little on shorter phones and the
 /// day's sessions take the room that's left.
 struct MeditationView: View {
     @ObservedObject private var health = MindfulHealth.shared
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("meditationGoal") private var goalJSON = ""
+    // Saved under its first name, from when plans here were called goals.
+    @AppStorage("meditationGoal") private var planJSON = ""
 
     @State private var year = AppClock.today.year
     @State private var selected: Day?
-    @State private var editingGoal = false
+    @State private var editingPlan = false
 
-    private var goal: MeditationGoal? {
-        guard let data = goalJSON.data(using: .utf8), !goalJSON.isEmpty else { return nil }
-        return try? JSONDecoder().decode(MeditationGoal.self, from: data)
+    private var plan: MeditationPlan? {
+        guard let data = planJSON.data(using: .utf8), !planJSON.isEmpty else { return nil }
+        return try? JSONDecoder().decode(MeditationPlan.self, from: data)
     }
 
     var body: some View {
@@ -58,10 +59,10 @@ struct MeditationView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await health.refresh() } }
         }
-        .sheet(isPresented: $editingGoal) {
-            MeditationGoalView(start: goal ?? MeditationGoal.suggested(measure: .sessions, period: .month, days: days, today: today),
-                               isNew: goal == nil, days: days, today: today,
-                               onSave: save, onRemove: { goalJSON = "" })
+        .sheet(isPresented: $editingPlan) {
+            MeditationPlanView(start: plan ?? MeditationPlan.suggested(measure: .sessions, period: .month, days: days, today: today),
+                               isNew: plan == nil, days: days, today: today,
+                               onSave: save, onRemove: { planJSON = "" })
         }
     }
 
@@ -88,11 +89,11 @@ struct MeditationView: View {
             }
 
             if thisYear {
-                if let goal {
-                    GoalBlock(goal: goal, progress: goal.progress(days, today: today)) { editingGoal = true }
+                if let plan {
+                    PlanBlock(plan: plan, progress: plan.progress(days, today: today)) { editingPlan = true }
                         .padding(.top, 16)
                 } else if !days.isEmpty {
-                    SetGoalRow { editingGoal = true }.padding(.top, 6)
+                    NewPlanRow { editingPlan = true }.padding(.top, 6)
                 }
             }
 
@@ -157,9 +158,9 @@ struct MeditationView: View {
         selected = day
     }
 
-    private func save(_ goal: MeditationGoal) {
-        if let data = try? JSONEncoder().encode(goal), let text = String(data: data, encoding: .utf8) {
-            goalJSON = text
+    private func save(_ plan: MeditationPlan) {
+        if let data = try? JSONEncoder().encode(plan), let text = String(data: data, encoding: .utf8) {
+            planJSON = text
         }
     }
 }
@@ -198,11 +199,11 @@ private struct ConnectHealth: View {
     }
 }
 
-/// The goal for this month or year on one line, "48 of 60 sessions this month … 3 sessions ahead",
+/// The plan for this month or year on one line, "48 of 60 sessions this month … 3 sessions ahead",
 /// over a bar with a tick where an even pace would be. Tap to change it.
-private struct GoalBlock: View {
-    let goal: MeditationGoal
-    let progress: MeditationGoal.Progress
+private struct PlanBlock: View {
+    let plan: MeditationPlan
+    let progress: MeditationPlan.Progress
     let onTap: () -> Void
 
     var body: some View {
@@ -210,12 +211,12 @@ private struct GoalBlock: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(shown(progress.done)).font(.system(size: 15)).foregroundStyle(Theme.ink)
-                    Text("of \(MeditationGoal.amountText(goal.amount, goal.measure)) this \(goal.period.rawValue)")
+                    Text("of \(MeditationPlan.amountText(plan.amount, plan.measure)) this \(plan.period.rawValue)")
                         .font(.system(size: 15, weight: .light))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(goal.paceText(progress))
+                    Text(plan.paceText(progress))
                         .font(.system(size: 13, weight: .light))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -240,26 +241,26 @@ private struct GoalBlock: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal this \(goal.period.rawValue): \(shown(progress.done)) of \(MeditationGoal.amountText(goal.amount, goal.measure)). \(goal.paceText(progress)), \(progress.daysLeft) day\(progress.daysLeft == 1 ? "" : "s") left.")
-        .accessibilityHint("Change the goal")
+        .accessibilityLabel("Plan this \(plan.period.rawValue): \(shown(progress.done)) of \(MeditationPlan.amountText(plan.amount, plan.measure)). \(plan.paceText(progress)), \(progress.daysLeft) day\(progress.daysLeft == 1 ? "" : "s") left.")
+        .accessibilityHint("Adjust the plan")
         .accessibilityAddTraits(.isButton)
     }
 
-    /// "48" sessions, or minutes as "1,240" (whole hours from 600 up, to match the goal).
+    /// "48" sessions, or minutes as "1,240" (whole hours from 600 up, to match the plan).
     private func shown(_ value: Double) -> String {
-        if goal.measure == .minutes && goal.amount >= 600 { return Format.whole(value / 60) }
+        if plan.measure == .minutes && plan.amount >= 600 { return Format.whole(value / 60) }
         return Format.whole(value)
     }
 }
 
-private struct SetGoalRow: View {
+private struct NewPlanRow: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 PlusMark(size: 24, color: Theme.meditate)
-                Text("Set a goal").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                Text("Make a plan").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
                 Spacer()
                 Text("sessions or minutes").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
             }
@@ -267,7 +268,7 @@ private struct SetGoalRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Set a goal")
+        .accessibilityLabel("Make a plan")
     }
 }
 
@@ -433,19 +434,19 @@ private struct MeditationDayDetail: View {
     }
 }
 
-/// Set or change the meditation goal: sessions or minutes, a month or a year, and how many.
-struct MeditationGoalView: View {
+/// Set or change the meditation plan: sessions or minutes, a month or a year, and how many.
+struct MeditationPlanView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var goal: MeditationGoal
+    @State private var plan: MeditationPlan
     let isNew: Bool
     let days: MeditationDays
     let today: Day
-    let onSave: (MeditationGoal) -> Void
+    let onSave: (MeditationPlan) -> Void
     let onRemove: () -> Void
 
-    init(start: MeditationGoal, isNew: Bool, days: MeditationDays, today: Day,
-         onSave: @escaping (MeditationGoal) -> Void, onRemove: @escaping () -> Void) {
-        _goal = State(initialValue: start)
+    init(start: MeditationPlan, isNew: Bool, days: MeditationDays, today: Day,
+         onSave: @escaping (MeditationPlan) -> Void, onRemove: @escaping () -> Void) {
+        _plan = State(initialValue: start)
         self.isNew = isNew
         self.days = days
         self.today = today
@@ -460,13 +461,13 @@ struct MeditationGoalView: View {
                     .font(.system(size: 17, weight: .light))
                     .frame(minHeight: 44)
                 Spacer()
-                Button("Save") { onSave(goal); dismiss() }
+                Button("Save") { onSave(plan); dismiss() }
                     .font(.system(size: 17, weight: .medium))
                     .frame(minHeight: 44)
             }
             .foregroundStyle(Theme.ink)
 
-            Text(isNew ? "Set a goal" : "Your goal")
+            Text(isNew ? "Make a plan" : "Your plan")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Theme.ink)
                 .padding(.top, 16)
@@ -477,27 +478,27 @@ struct MeditationGoalView: View {
 
             SectionLabel("Count").padding(.top, 28)
             HStack(spacing: 8) {
-                Chip(title: "Sessions", selected: goal.measure == .sessions) { pick(.sessions, goal.period) }
-                Chip(title: "Minutes", selected: goal.measure == .minutes) { pick(.minutes, goal.period) }
+                Chip(title: "Sessions", selected: plan.measure == .sessions) { pick(.sessions, plan.period) }
+                Chip(title: "Minutes", selected: plan.measure == .minutes) { pick(.minutes, plan.period) }
             }
             .padding(.top, 10)
 
             SectionLabel("Each").padding(.top, 24)
             HStack(spacing: 8) {
-                Chip(title: "Month", selected: goal.period == .month) { pick(goal.measure, .month) }
-                Chip(title: "Year", selected: goal.period == .year) { pick(goal.measure, .year) }
+                Chip(title: "Month", selected: plan.period == .month) { pick(plan.measure, .month) }
+                Chip(title: "Year", selected: plan.period == .year) { pick(plan.measure, .year) }
             }
             .padding(.top, 10)
 
-            AmountStepper(value: goal.title,
-                          minus: { goal.stepAmount(up: false) },
-                          plus: { goal.stepAmount(up: true) },
+            AmountStepper(value: plan.title,
+                          minus: { plan.stepAmount(up: false) },
+                          plus: { plan.stepAmount(up: true) },
                           minusLabel: "Less", plusLabel: "More")
                 .padding(.top, 36)
-                .sensoryFeedback(.selection, trigger: goal.amount)
+                .sensoryFeedback(.selection, trigger: plan.amount)
 
-            let p = goal.progress(days, today: today)
-            Text("This \(goal.period.rawValue) so far: \(MeditationGoal.amountText(p.done, goal.measure)) · \(goal.paceText(p).lowercased())")
+            let p = plan.progress(days, today: today)
+            Text("This \(plan.period.rawValue) so far: \(MeditationPlan.amountText(p.done, plan.measure)) · \(plan.paceText(p).lowercased())")
                 .font(.system(size: 13, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
@@ -505,7 +506,7 @@ struct MeditationGoalView: View {
 
             Spacer()
             if !isNew {
-                Button("Remove the goal", role: .destructive) { onRemove(); dismiss() }
+                Button("Stop following this plan", role: .destructive) { onRemove(); dismiss() }
                     .font(.system(size: 15, weight: .light))
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -518,8 +519,8 @@ struct MeditationGoalView: View {
     }
 
     /// Switching what's counted, or the period, starts from what they already do.
-    private func pick(_ measure: MeditationGoal.Measure, _ period: MeditationGoal.Period) {
-        guard measure != goal.measure || period != goal.period else { return }
-        goal = MeditationGoal.suggested(measure: measure, period: period, days: days, today: today)
+    private func pick(_ measure: MeditationPlan.Measure, _ period: MeditationPlan.Period) {
+        guard measure != plan.measure || period != plan.period else { return }
+        plan = MeditationPlan.suggested(measure: measure, period: period, days: days, today: today)
     }
 }
