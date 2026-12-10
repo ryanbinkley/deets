@@ -142,11 +142,26 @@ def make_token(key_pem: str, kid: str, iss: str) -> str:
 
 
 def call(token, method, path, body=None):
+    # Apple's API sometimes stalls or answers 5xx for a minute. Lookups (GET) are safe to repeat, so
+    # they get a few tries; anything that creates or deletes is sent once, so nothing is made twice.
+    tries = 4 if method == "GET" else 1
+    for attempt in range(1, tries + 1):
+        try:
+            return call_once(token, method, path, body)
+        except (TimeoutError, urllib.error.URLError, AppleError) as e:
+            transient = not isinstance(e, AppleError) or e.code == 429 or e.code >= 500
+            if attempt == tries or not transient:
+                raise
+            print(f"Apple didn't answer ({e}); trying again ({attempt + 1} of {tries}).", flush=True)
+            time.sleep(10 * attempt)
+
+
+def call_once(token, method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(API + path, data=data, method=method, headers={
         "Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=90) as r:
             raw = r.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
