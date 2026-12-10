@@ -450,7 +450,7 @@ private struct SleepPlanRow: View {
             }
             .lineLimit(1)
             Spacer(minLength: 4)
-            WeekDots(week: status.week).frame(width: 84, height: 10)
+            NightDots(week: status.week).frame(width: 84, height: 10)
             Text(status.last.map { m.format($0) } ?? "—")
                 .font(.system(size: 17, weight: .light))
                 .foregroundStyle(met ? Theme.ink : Theme.muted)
@@ -466,7 +466,7 @@ private struct SleepPlanRow: View {
 
 /// Seven nights, oldest first: a blue dot when the plan was met, a grey ring when not, a speck for
 /// a night with no number.
-private struct WeekDots: View {
+private struct NightDots: View {
     let week: [Bool?]
 
     var body: some View {
