@@ -488,7 +488,6 @@ private struct PeriodHeader: View {
 
 private struct ChartKey: View {
     let unit: String
-    let hint: String
 
     var body: some View {
         HStack(spacing: 14) {
@@ -504,7 +503,6 @@ private struct ChartKey: View {
                 PlanDash().stroke(Theme.ink, style: Theme.planStroke).frame(width: 14, height: 2)
                 Text("plan")
             }
-            Text(hint).lineLimit(1).minimumScaleFactor(0.8)
         }
         .font(.system(size: 12, weight: .light))
         .foregroundStyle(Theme.muted)
@@ -695,7 +693,7 @@ private struct SleepWeeksPage: View {
         VStack(alignment: .leading, spacing: 0) {
             PeriodHeader(title: week.map { "Week of \($0.shortTitle)" } ?? "Weekly averages", picked: week != nil,
                          clear: { picked = nil }, onPlans: onPlans)
-            ChartKey(unit: "week", hint: "Drag across to see a week")
+            ChartKey(unit: "week")
             VStack(spacing: 14) {
                 ForEach(SleepMetric.allCases, id: \.self) { m in
                     block(m, year: year, weeks: weeks, slots: slots, week: week, lastNight: lastNight)
@@ -780,7 +778,7 @@ private struct SleepMonthsPage: View {
 
         PeriodHeader(title: month.map { "\(fullMonthNames[$0.month - 1]) \(String($0.year))" } ?? "Monthly averages",
                      picked: month != nil, clear: { picked = nil }, onPlans: onPlans)
-        ChartKey(unit: "month", hint: "Drag across to see a month")
+        ChartKey(unit: "month")
         VStack(spacing: 14) {
             ForEach(SleepMetric.allCases, id: \.self) { m in
                 metricBlock(m, months: months, years: years, separators: separators, lastNight: lastNight, month: month)
