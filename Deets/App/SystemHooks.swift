@@ -17,9 +17,16 @@ final class ActionCenter: ObservableObject {
     }
 
     @Published var pending: Action?
+    private var lastQuickAction: (recipe: DrinkRecipe, at: Date)?
 
     func handle(_ item: UIApplicationShortcutItem) {
-        if let recipe = QuickActions.recipe(from: item) { pending = .log(recipe) }
+        guard let recipe = QuickActions.recipe(from: item) else { return }
+        // One press, one drink: if the same quick action arrives twice in a row (at launch it can come
+        // through more than one way), the second is ignored.
+        let now = Date()
+        if let last = lastQuickAction, last.recipe == recipe, now.timeIntervalSince(last.at) < 3 { return }
+        lastQuickAction = (recipe, now)
+        pending = .log(recipe)
     }
 }
 

@@ -20,6 +20,10 @@ struct LogView: View {
     @State private var lastEntry: Entry?
     @State private var logs = 0
     @State private var editingUsual: UsualEdit?
+    /// The drink just added and when: a second tap on it straight away is a slip, not a second drink.
+    @State private var lastAdd: (recipe: DrinkRecipe, day: Day, at: Date)?
+    /// True for a moment after Add, while the button says "Added" and can't add again.
+    @State private var justAdded = false
 
     init(initialDay: Day = AppClock.today) {
         _when = State(initialValue: initialDay)
@@ -99,15 +103,19 @@ struct LogView: View {
                             .foregroundStyle(Theme.muted)
                     }
                     Spacer()
-                    Button { log(custom, count: count) } label: {
-                        Text(addLabel(today: today))
-                            .font(.system(size: 17))
-                            .padding(.horizontal, 28)
-                            .frame(minHeight: 56)
-                            .foregroundStyle(Theme.paper)
-                            .background(Capsule().fill(Theme.ink))
+                    Button { log(custom, count: count, fromAdd: true) } label: {
+                        HStack(spacing: 6) {
+                            if justAdded { Image(systemName: "checkmark").font(.system(size: 15, weight: .medium)) }
+                            Text(justAdded ? "Added" : addLabel(today: today))
+                        }
+                        .font(.system(size: 17))
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 56)
+                        .foregroundStyle(Theme.paper)
+                        .background(Capsule().fill(Theme.ink))
                     }
                     .buttonStyle(.plain)
+                    .disabled(justAdded)
                 }
             }
             .padding(.horizontal, 24)
@@ -119,7 +127,10 @@ struct LogView: View {
         .sensoryFeedback(.success, trigger: logs)
         .task(id: logs) {
             guard toast != nil else { return }
-            try? await Task.sleep(for: .seconds(4))
+            // A newer add cancels this one: then it leaves the button and the toast to the new one.
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            justAdded = false
+            do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
             toast = nil
         }
         .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
@@ -237,7 +248,13 @@ struct LogView: View {
         return "Add to \(when.shortTitle)"
     }
 
-    private func log(_ recipe: DrinkRecipe, count: Int) {
+    private func log(_ recipe: DrinkRecipe, count: Int, fromAdd: Bool = false) {
+        // One tap, one drink. The same drink again within a moment and a half is a double tap (the
+        // sheet stays open after Add, so it's easy to tap twice); × 2 is the way to add two.
+        let now = Date()
+        if let last = lastAdd, last.recipe == recipe, last.day == when, now.timeIntervalSince(last.at) < 1.5 { return }
+        lastAdd = (recipe, when, now)
+        if fromAdd { justAdded = true }
         let entry = Entry(day: when, recipe: recipe, count: count)
         context.insert(entry)
         try? context.save()
@@ -254,6 +271,8 @@ struct LogView: View {
             try? context.save()
         }
         lastEntry = nil
+        lastAdd = nil
+        justAdded = false
         toast = nil
     }
 }
