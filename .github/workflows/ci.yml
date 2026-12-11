@@ -83,8 +83,15 @@ jobs:
             -project Deets.xcodeproj -scheme Deets \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/Tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*Deets|Test Case|TEST|BUILD" || true
-          grep -q "TEST SUCCEEDED" build/xcodebuild.log
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*Deets|Test Case|TEST|BUILD|Restarting after|[Cc]rash|[Hh]ang|stall|Terminating|timed out" || true
+          if ! grep -q "TEST SUCCEEDED" build/xcodebuild.log; then
+            # The log artifact can't always be downloaded, so put the end of each failed test here.
+            echo "::group::Failed tests, in more detail"
+            grep -nE "Test Case .*(failed|started)|Restarting after|[Cc]rash|error:" build/xcodebuild.log | tail -40
+            tail -60 build/xcodebuild.log
+            echo "::endgroup::"
+            exit 1
+          fi
       - name: Build with the newest Xcode (as TestFlight does)
         # Not needed when shipping: the archive below builds with the newest Xcode anyway.
         if: steps.ship.outputs.ready != 'true'
