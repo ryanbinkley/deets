@@ -82,6 +82,8 @@ public struct SleepNight: Hashable, Sendable {
     /// From the Oura account: the sleep score and its restfulness contributor, both 0–100.
     public var score: Int?
     public var restfulness: Int?
+    /// Oura's sleep efficiency, 1–100, when the night comes from the Oura account.
+    public var ouraEfficiency: Int?
     public var segments: [SleepSegment]
     /// Who wrote it: "Oura" for the Oura account, else the Apple Health source.
     public var source: String
@@ -91,7 +93,7 @@ public struct SleepNight: Hashable, Sendable {
     public init(night: Day, bedtime: Date, wake: Date, asleep: Double, awake: Double, deep: Double? = nil,
                 light: Double? = nil, rem: Double? = nil, latency: Double? = nil, wakeups: Int? = nil,
                 lowestHeartRate: Double? = nil, hrv: Double? = nil, score: Int? = nil, restfulness: Int? = nil,
-                segments: [SleepSegment] = [], source: String, fromOura: Bool = false) {
+                ouraEfficiency: Int? = nil, segments: [SleepSegment] = [], source: String, fromOura: Bool = false) {
         self.night = night
         self.bedtime = bedtime
         self.wake = max(bedtime, wake)
@@ -106,6 +108,7 @@ public struct SleepNight: Hashable, Sendable {
         self.hrv = hrv
         self.score = score
         self.restfulness = restfulness
+        self.ouraEfficiency = ouraEfficiency
         self.segments = segments
         self.source = source
         self.fromOura = fromOura
@@ -259,12 +262,13 @@ public struct OuraNight: Hashable, Sendable {
     public var hrv: Double?
     public var score: Int?
     public var restfulness: Int?
+    public var efficiency: Int?
     public var segments: [SleepSegment]
 
     public init(night: Day, bedtime: Date? = nil, wake: Date? = nil, asleep: Double? = nil, awake: Double? = nil,
                 deep: Double? = nil, light: Double? = nil, rem: Double? = nil, latency: Double? = nil,
                 lowestHeartRate: Double? = nil, hrv: Double? = nil, score: Int? = nil, restfulness: Int? = nil,
-                segments: [SleepSegment] = []) {
+                efficiency: Int? = nil, segments: [SleepSegment] = []) {
         self.night = night
         self.bedtime = bedtime
         self.wake = wake
@@ -278,6 +282,7 @@ public struct OuraNight: Hashable, Sendable {
         self.hrv = hrv
         self.score = score
         self.restfulness = restfulness
+        self.efficiency = efficiency
         self.segments = segments
     }
 
@@ -302,7 +307,7 @@ public struct OuraNight: Hashable, Sendable {
                 night: night, bedtime: start, wake: OuraAPI.date(s.bedtimeEnd),
                 asleep: m(s.totalSleepDuration), awake: m(s.awakeTime), deep: m(s.deepSleepDuration),
                 light: m(s.lightSleepDuration), rem: m(s.remSleepDuration), latency: m(s.latency),
-                lowestHeartRate: s.lowestHeartRate, hrv: s.averageHrv,
+                lowestHeartRate: s.lowestHeartRate, hrv: s.averageHrv, efficiency: s.efficiency,
                 segments: start.map { OuraAPI.segments(s.sleepPhase5Min ?? "", from: $0) } ?? [])
         }
         for d in daily {
@@ -332,10 +337,12 @@ public struct OuraSleep: Codable, Hashable, Sendable {
     public let latency: Double?
     public let lowestHeartRate: Double?
     public let averageHrv: Double?
+    /// Share of time in bed asleep, 1–100.
+    public let efficiency: Int?
     public let sleepPhase5Min: String?
 
     enum CodingKeys: String, CodingKey {
-        case day, type, latency
+        case day, type, latency, efficiency
         case bedtimeStart = "bedtime_start", bedtimeEnd = "bedtime_end"
         case totalSleepDuration = "total_sleep_duration", awakeTime = "awake_time"
         case deepSleepDuration = "deep_sleep_duration", lightSleepDuration = "light_sleep_duration"
@@ -437,7 +444,7 @@ public struct SleepNights: Sendable {
                     awake: o.awake ?? max(0, wake.timeIntervalSince(bedtime) / 60 - asleep),
                     deep: o.deep, light: o.light, rem: o.rem, latency: o.latency,
                     lowestHeartRate: o.lowestHeartRate ?? h?.lowestHeartRate, hrv: o.hrv,
-                    score: o.score, restfulness: o.restfulness,
+                    score: o.score, restfulness: o.restfulness, ouraEfficiency: o.efficiency,
                     segments: o.segments.isEmpty ? (h?.segments ?? []) : o.segments,
                     source: "Oura", fromOura: true)
                 if !n.segments.isEmpty, let first = n.segments.first(where: { $0.stage.isAsleep }),
@@ -449,6 +456,8 @@ public struct SleepNights: Sendable {
                 n.score = o.score ?? n.score
                 n.restfulness = o.restfulness ?? n.restfulness
                 n.hrv = o.hrv ?? n.hrv
+                n.ouraEfficiency = o.efficiency ?? n.ouraEfficiency
+                n.lowestHeartRate = o.lowestHeartRate ?? n.lowestHeartRate
                 n.fromOura = n.score != nil || n.restfulness != nil
                 all[o.night] = n
             }
@@ -486,240 +495,283 @@ public struct SleepNights: Sendable {
 
 // MARK: - Plans
 
-/// What a sleep plan can follow.
+/// The four things a sleep plan follows. Each has a number and a share of nights to meet it on.
 public enum SleepMetric: String, Codable, CaseIterable, Sendable {
-    case score, restfulness, deep, awake, lowestHeartRate
+    case score, lowestHeartRate, deepRem, efficiency
 
     public var name: String {
         switch self {
         case .score: return "Sleep score"
-        case .restfulness: return "Restfulness"
-        case .deep: return "Deep sleep"
-        case .awake: return "Time awake"
         case .lowestHeartRate: return "Lowest heart rate"
+        case .deepRem: return "Deep + REM"
+        case .efficiency: return "Efficiency"
         }
     }
 
-    /// For the narrow metric chips.
-    public var shortName: String {
+    /// The score only comes from the Oura account; the rest Apple Health has too.
+    public var needsOura: Bool { self == .score }
+
+    /// Lower is better only for heart rate.
+    public var higherIsBetter: Bool { self != .lowestHeartRate }
+
+    /// How far one tap of − or + moves the number.
+    public var step: Double { self == .deepRem ? 5 : 1 }
+
+    /// Where a plan's number can go.
+    public var range: ClosedRange<Double> {
         switch self {
-        case .score: return "Score"
-        case .lowestHeartRate: return "Lowest HR"
-        default: return name
+        case .score: return 40...99
+        case .lowestHeartRate: return 30...90
+        case .deepRem: return 30...360
+        case .efficiency: return 50...99
         }
     }
 
-    /// Score and restfulness only come from the Oura account.
-    public var needsOura: Bool { self == .score || self == .restfulness }
-
-    /// More is better for score, restfulness and deep sleep; less for time awake and heart rate.
-    public var higherIsBetter: Bool { self == .score || self == .restfulness || self == .deep }
-
-    /// How far one tap of − or + moves the plan.
-    public var step: Double {
+    /// The narrowest a chart's scale gets, so a steady stretch doesn't look wild.
+    public var minimumSpan: Double {
         switch self {
-        case .score, .restfulness, .lowestHeartRate: return 1
-        case .deep, .awake: return 5
+        case .score: return 20
+        case .lowestHeartRate: return 10
+        case .deepRem: return 90
+        case .efficiency: return 15
+        }
+    }
+
+    /// Where a plan starts with nothing to go on.
+    public var defaultTarget: Double {
+        switch self {
+        case .score: return 75
+        case .lowestHeartRate: return 55
+        case .deepRem: return 150
+        case .efficiency: return 85
         }
     }
 
     public func value(_ night: SleepNight) -> Double? {
         switch self {
         case .score: return night.score.map(Double.init)
-        case .restfulness: return night.restfulness.map(Double.init)
-        case .deep: return night.deep
-        case .awake: return night.awake
         case .lowestHeartRate: return night.lowestHeartRate
+        case .deepRem:
+            guard night.deep != nil || night.rem != nil else { return nil }
+            return (night.deep ?? 0) + (night.rem ?? 0)
+        case .efficiency:
+            if let e = night.ouraEfficiency { return Double(e) }
+            return night.inBed > 0 ? night.efficiency * 100 : nil
         }
     }
 
-    /// "82", "1h 18m", "36 min", "53".
+    /// "82", "53 bpm", "2h 45m", "88%".
     public func format(_ value: Double) -> String {
         switch self {
-        case .deep, .awake: return SleepFormat.duration(value)
-        default: return Format.whole(value)
+        case .score: return Format.whole(value)
+        case .lowestHeartRate: return "\(Format.whole(value)) bpm"
+        case .deepRem: return SleepFormat.duration(value)
+        case .efficiency: return "\(Format.whole(value))%"
         }
     }
 
-    /// "80 or more", "1h 15m or more", "45 min or less", "54 bpm or less".
-    public func targetText(_ target: Double) -> String {
-        let amount = self == .lowestHeartRate ? "\(Format.whole(target)) bpm" : format(target)
-        return "\(amount) or \(higherIsBetter ? "more" : "less")"
+    /// The plan line's label at the chart's edge: "75", "54", "2h45", "88%".
+    public func lineLabel(_ target: Double) -> String {
+        switch self {
+        case .deepRem:
+            let m = Int(target.rounded())
+            return m < 60 ? "\(m)m" : "\(m / 60)h\(String(format: "%02d", m % 60))"
+        case .lowestHeartRate: return Format.whole(target)
+        default: return format(target)
+        }
     }
 
-    /// "Average sleep score", "awake on average": the label beside a year's average.
-    public var averageLabel: String {
+    /// "75 or higher", "54 bpm or lower", "2h 45m or more", "88% or higher".
+    public func targetText(_ target: Double) -> String {
         switch self {
-        case .score: return "average sleep score"
-        case .restfulness: return "average restfulness"
-        case .deep: return "deep sleep on average"
-        case .awake: return "awake on average"
-        case .lowestHeartRate: return "bpm, average lowest"
+        case .lowestHeartRate: return "\(format(target)) or lower"
+        case .deepRem: return "\(format(target)) or more"
+        default: return "\(format(target)) or higher"
         }
     }
 
     public func meets(_ value: Double, _ target: Double) -> Bool {
         higherIsBetter ? value >= target - 1e-9 : value <= target + 1e-9
     }
-
-    /// Where a plan starts with nothing to go on.
-    var defaultTarget: Double {
-        switch self {
-        case .score: return 80
-        case .restfulness: return 75
-        case .deep: return 75
-        case .awake: return 45
-        case .lowestHeartRate: return 55
-        }
-    }
-
-    /// Suggestions round to friendly numbers: scores to 5, deep sleep to 15 minutes.
-    var suggestStep: Double {
-        switch self {
-        case .score, .restfulness, .awake: return 5
-        case .deep: return 15
-        case .lowestHeartRate: return 1
-        }
-    }
 }
 
+/// A number to meet, and the share of nights to meet it on: "75 or higher on 75% of nights".
 public struct SleepPlan: Codable, Hashable, Sendable {
     public var metric: SleepMetric
     public var target: Double
-    public var isOn: Bool
+    /// Percent of nights, 50–100 in steps of 5.
+    public var share: Int
 
-    public init(metric: SleepMetric, target: Double, isOn: Bool) {
+    public static let shareStep = 5
+    public static let shareRange = 50...100
+
+    public init(metric: SleepMetric, target: Double, share: Int = 75) {
         self.metric = metric
-        self.target = target
-        self.isOn = isOn
+        self.target = min(metric.range.upperBound, max(metric.range.lowerBound, target))
+        self.share = min(Self.shareRange.upperBound, max(Self.shareRange.lowerBound, share))
     }
 
-    public var title: String { "\(metric.name): \(metric.targetText(target))" }
+    /// "54 bpm or lower on 75% of nights".
+    public var text: String { "\(metric.targetText(target)) on \(share)% of nights" }
+
+    /// Nights of a full week that make it: 75% is 6 of 7, since 5 of 7 is only 71%.
+    public var nightsPerWeek: Int { Int((7 * Double(share) / 100 - 1e-9).rounded(.up)) }
+
+    public func meets(_ value: Double) -> Bool { metric.meets(value, target) }
+    public func meets(_ night: SleepNight) -> Bool? { metric.value(night).map { metric.meets($0, target) } }
+
+    /// True when `met` of `counted` nights is the plan's share or more (as the rounded percent shows).
+    public func isOnPlan(met: Int, counted: Int) -> Bool? {
+        counted > 0 ? Int((Double(met) / Double(counted) * 100).rounded()) >= share : nil
+    }
 
     public mutating func stepTarget(up: Bool) {
         let s = metric.step
         let snapped = up ? (target / s + 1e-9).rounded(.down) * s + s : (target / s - 1e-9).rounded(.up) * s - s
-        target = max(s, snapped)
+        target = min(metric.range.upperBound, max(metric.range.lowerBound, snapped))
     }
 
-    public func meets(_ night: SleepNight) -> Bool? { metric.value(night).map { metric.meets($0, target) } }
+    public mutating func stepShare(up: Bool) {
+        share = min(Self.shareRange.upperBound, max(Self.shareRange.lowerBound, share + (up ? Self.shareStep : -Self.shareStep)))
+    }
 }
 
-/// The sleep plans someone follows, and what keeping one means.
+/// All four sleep plans, in `SleepMetric` order.
 public struct SleepPlans: Codable, Hashable, Sendable {
-    public enum Rule: String, Codable, CaseIterable, Sendable {
-        /// 5 of the last 7 nights meet it: one bad night doesn't undo a good week.
-        case fiveOfSeven
-        /// Night by night.
-        case everyNight
-        /// The last 7 nights average out to it.
-        case average
-
-        public var name: String {
-            switch self {
-            case .fiveOfSeven: return "5 nights a week"
-            case .everyNight: return "Every night"
-            case .average: return "On average"
-            }
-        }
-
-        public var explanation: String {
-            switch self {
-            case .fiveOfSeven: return "Kept when 5 of the last 7 nights meet it. One bad night doesn’t undo a good week."
-            case .everyNight: return "Kept night by night: each night meets it or it doesn’t."
-            case .average: return "Kept when the last 7 nights average out to it."
-            }
-        }
-    }
-
-    public var rule: Rule
-    /// One per metric, in `SleepMetric` order.
     public var plans: [SleepPlan]
 
-    public init(rule: Rule, plans: [SleepPlan]) {
-        self.rule = rule
-        self.plans = SleepMetric.allCases.map { m in plans.first { $0.metric == m } ?? SleepPlan(metric: m, target: m.defaultTarget, isOn: false) }
+    /// Suggestions and "last 90 nights" look this far back.
+    public static let lookBack = 90
+
+    public init(plans: [SleepPlan]) {
+        self.plans = SleepMetric.allCases.map { m in plans.first { $0.metric == m } ?? SleepPlan(metric: m, target: m.defaultTarget) }
     }
 
-    public var active: [SleepPlan] { plans.filter(\.isOn) }
-    public var isEmpty: Bool { active.isEmpty }
-
     public subscript(metric: SleepMetric) -> SleepPlan {
-        get { plans.first { $0.metric == metric } ?? SleepPlan(metric: metric, target: metric.defaultTarget, isOn: false) }
+        get { plans.first { $0.metric == metric } ?? SleepPlan(metric: metric, target: metric.defaultTarget) }
         set {
             if let i = plans.firstIndex(where: { $0.metric == metric }) { plans[i] = newValue } else { plans.append(newValue) }
         }
     }
 
-    /// First plans from the last 30 nights: a target they'd have met on about 6 nights in 10, so it's
-    /// within reach but asks a little. Score and restfulness start on only with Oura numbers to follow;
-    /// lowest heart rate starts off.
+    /// Where plans start before anyone sets them: each number is what the last 90 nights met on 75%
+    /// of nights, so a plan starts where you are.
     public static func suggested(nights: SleepNights, today: Day) -> SleepPlans {
-        let plans = SleepMetric.allCases.map { m -> SleepPlan in
-            let target = suggestedTarget(m, nights: nights, today: today)
-            let has = !nights.values(m, from: today.adding(days: -30), through: today.adding(days: -1)).isEmpty
-            let on = m == .awake || (m != .lowestHeartRate && has)
-            return SleepPlan(metric: m, target: target, isOn: on)
-        }
-        return SleepPlans(rule: .fiveOfSeven, plans: plans)
+        SleepPlans(plans: SleepMetric.allCases.map { m in
+            SleepPlan(metric: m, target: suggestedTarget(m, share: 75, nights: nights, today: today) ?? m.defaultTarget)
+        })
     }
 
-    public static func suggestedTarget(_ m: SleepMetric, nights: SleepNights, today: Day) -> Double {
-        let v = nights.values(m, from: today.adding(days: -30), through: today.adding(days: -1)).sorted()
-        guard !v.isEmpty else { return m.defaultTarget }
-        let q = m.higherIsBetter ? 0.4 : 0.6
-        let raw = v[Int((q * Double(v.count - 1)).rounded())]
-        let s = m.suggestStep
-        return max(m.step, (raw / s).rounded() * s)
+    /// The number met on `share` percent of the last 90 nights: a low percentile when higher is
+    /// better, a high one when lower is. Rounded to the plan's step, toward the easier side.
+    public static func suggestedTarget(_ m: SleepMetric, share: Int, nights: SleepNights, today: Day) -> Double? {
+        let v = recent(m, nights: nights, today: today).sorted()
+        guard !v.isEmpty else { return nil }
+        let q = m.higherIsBetter ? Double(100 - share) / 100 : Double(share) / 100
+        let raw = v[min(v.count - 1, max(0, Int((q * Double(v.count - 1)).rounded(.down))))]
+        let s = m.step
+        let rounded = m.higherIsBetter ? (raw / s + 1e-9).rounded(.down) * s : (raw / s - 1e-9).rounded(.up) * s
+        return min(m.range.upperBound, max(m.range.lowerBound, rounded))
     }
 
-    /// How a plan did over the 30 nights before `today`: the average, and the nights it would have been met.
-    public static func lookBack(_ plan: SleepPlan, nights: SleepNights, today: Day) -> (average: Double?, met: Int, counted: Int) {
-        let v = nights.values(plan.metric, from: today.adding(days: -30), through: today.adding(days: -1))
-        let met = v.filter { plan.metric.meets($0, plan.target) }.count
-        return (v.isEmpty ? nil : v.reduce(0, +) / Double(v.count), met, v.count)
+    /// Nights in the last 90 that met the plan, and nights with a number.
+    public static func lastNinety(_ plan: SleepPlan, nights: SleepNights, today: Day) -> (met: Int, counted: Int) {
+        let v = recent(plan.metric, nights: nights, today: today)
+        return (v.filter { plan.meets($0) }.count, v.count)
     }
 
-    public func status(_ plan: SleepPlan, nights: SleepNights, through last: Day) -> SleepPlanStatus {
-        let week = (0..<7).map { last.adding(days: $0 - 6) }
-        let values = week.map { nights.value(plan.metric, on: $0) }
-        let met = values.compactMap { $0 }.filter { plan.metric.meets($0, plan.target) }.count
-        let present = values.compactMap { $0 }
-        let average = present.isEmpty ? nil : present.reduce(0, +) / Double(present.count)
-        let kept: Bool?
-        switch rule {
-        case .everyNight: kept = values.last!.map { plan.metric.meets($0, plan.target) }
-        case .fiveOfSeven: kept = present.isEmpty ? nil : met >= 5
-        case .average: kept = average.map { plan.metric.meets($0, plan.target) }
-        }
-        return SleepPlanStatus(plan: plan, rule: rule,
-                               week: values.map { v in v.map { plan.metric.meets($0, plan.target) } },
-                               last: values.last!, average: average, met: met, counted: present.count, kept: kept)
+    static func recent(_ m: SleepMetric, nights: SleepNights, today: Day) -> [Double] {
+        nights.values(m, from: today.adding(days: -lookBack), through: today.adding(days: -1))
     }
 }
 
-/// How one plan is going over the last 7 nights.
-public struct SleepPlanStatus: Equatable, Sendable {
+/// How a plan did over a stretch of nights: the average, and how many nights met it.
+public struct SleepStretch: Equatable, Sendable {
     public let plan: SleepPlan
-    public let rule: SleepPlans.Rule
-    /// Oldest first; nil for a night with no number.
-    public let week: [Bool?]
-    /// Last night's number.
-    public let last: Double?
     public let average: Double?
     public let met: Int
     public let counted: Int
-    /// Nil when there's nothing to go on yet.
-    public let kept: Bool?
 
-    /// "5 of 7", "Met", "avg 1h 12m".
-    public var summary: String {
-        switch rule {
-        case .fiveOfSeven: return "\(met) of 7"
-        case .everyNight: return kept == nil ? "—" : (kept! ? "Met" : "Missed")
-        case .average: return average.map { "avg \(plan.metric.format($0))" } ?? "—"
-        }
+    /// Rounded percent of nights that met it; nil without nights.
+    public var percent: Int? { counted > 0 ? Int((Double(met) / Double(counted) * 100).rounded()) : nil }
+    /// True when the share of nights met is the plan's share or more.
+    public var isOnPlan: Bool? { plan.isOnPlan(met: met, counted: counted) }
+}
+
+extension SleepNights {
+    public func stretch(_ plan: SleepPlan, from: Day, through: Day) -> SleepStretch {
+        let v = values(plan.metric, from: from, through: through)
+        return SleepStretch(plan: plan, average: v.isEmpty ? nil : v.reduce(0, +) / Double(v.count),
+                            met: v.filter { plan.meets($0) }.count, counted: v.count)
     }
+}
+
+/// The weeks and months the charts show. A week runs Monday night to Sunday night and is over on
+/// Monday; a month is over on the 1st of the next. Only finished ones are drawn, since these charts
+/// are for the long run, not the week in progress.
+public enum SleepPeriods {
+    /// Monday of the first week slot of `year` (on or before Jan 1).
+    public static func firstWeek(of year: Int) -> Day { Day(year: year, month: 1, day: 1).weekStart }
+
+    /// How many week slots `year` spans, finished or not: 53 or 54.
+    public static func weekSlots(in year: Int) -> Int {
+        firstWeek(of: year).days(to: Day(year: year, month: 12, day: 31).weekStart) / 7 + 1
+    }
+
+    /// Mondays of the year's finished weeks, oldest first.
+    public static func finishedWeeks(in year: Int, today: Day) -> [Day] {
+        let first = firstWeek(of: year)
+        return (0..<weekSlots(in: year)).map { first.adding(days: 7 * $0) }.filter { $0.adding(days: 6) < today }
+    }
+
+    /// The 1st of each finished month from `first`'s month on, oldest first.
+    public static func finishedMonths(from first: Day, today: Day) -> [Day] {
+        var out: [Day] = []
+        var m = Day(year: first.year, month: first.month, day: 1)
+        while nextMonth(m) <= today {
+            out.append(m)
+            m = nextMonth(m)
+        }
+        return out
+    }
+
+    public static func nextMonth(_ d: Day) -> Day {
+        d.month == 12 ? Day(year: d.year + 1, month: 1, day: 1) : Day(year: d.year, month: d.month + 1, day: 1)
+    }
+
+    /// The last night of the month that starts at `first`.
+    public static func monthEnd(_ first: Day) -> Day { nextMonth(first).adding(days: -1) }
+}
+
+/// Dot size on the year of nights: a speck 13 or more below the plan's score, the middle size at
+/// it, and touching its neighbours 13 or more above. 0–1, of the biggest dot.
+public enum SleepScoreDots {
+    public static func size(_ score: Double, plan: Double) -> Double {
+        min(1, max(0, (score - (plan - 13)) / 26))
+    }
+}
+
+/// The vertical scale of a plan's bar chart. It doesn't start at zero, so a change of a few beats
+/// or minutes shows; it always takes in the plan's line.
+public struct SleepBarScale: Equatable, Sendable {
+    public let low: Double
+    public let high: Double
+
+    public init(metric: SleepMetric, values: [Double], plan: Double) {
+        let all = values + [plan]
+        var lo = all.min()!, hi = all.max()!
+        if hi - lo < metric.minimumSpan {
+            let mid = (lo + hi) / 2
+            lo = mid - metric.minimumSpan / 2
+            hi = mid + metric.minimumSpan / 2
+        }
+        let span = hi - lo
+        low = lo - span * 0.18
+        high = hi + span * 0.06
+    }
+
+    /// 0 at the bottom of the chart, 1 at the top.
+    public func fraction(_ value: Double) -> Double { min(1, max(0, (value - low) / (high - low))) }
 }
 
 public enum SleepFormat {

@@ -58,10 +58,10 @@ final class SleepHealth: ObservableObject {
         await load()
     }
 
-    /// Three calendar years back is plenty for the year view and keeps the first load quick.
+    /// Five calendar years back, so All Time shows years of progress.
     private var loadFrom: Date {
         let c = Calendar.current
-        return c.date(from: DateComponents(year: AppClock.today.year - 2, month: 1, day: 1)) ?? Date.distantPast
+        return c.date(from: DateComponents(year: AppClock.today.year - 5, month: 1, day: 1)) ?? Date.distantPast
     }
 
     private func load() async {

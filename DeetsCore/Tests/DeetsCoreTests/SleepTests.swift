@@ -143,6 +143,9 @@ final class SleepTests: XCTestCase {
         XCTAssertEqual(n.segments.map(\.stage), [.awake, .light, .deep, .rem, .awake, .light])
         XCTAssertEqual(n.segments[1].start, t(0, 23, 15))
         XCTAssertEqual(n.wakeups, 1)
+        XCTAssertEqual(n.ouraEfficiency, 89)
+        XCTAssertEqual(SleepMetric.efficiency.value(n), 89)
+        XCTAssertEqual(SleepMetric.deepRem.value(n), 160)
 
         let wed = try XCTUnwrap(all[tue.adding(days: 1)])
         XCTAssertEqual(wed.source, "Watch")
@@ -171,113 +174,188 @@ final class SleepTests: XCTestCase {
         XCTAssertNil(lows.lowest(from: t(2, 0), to: t(2, 6)))
     }
 
-    private func nights(_ deep: [Double?], from first: Day) -> SleepNights {
+    /// A night a day from `first`: deep sleep from `deep` (nil skips the night), REM 60, asleep 420
+    /// of 480 minutes in bed.
+    private func nights(_ deep: [Double?], from first: Day, lowest: (Int) -> Double? = { _ in nil }) -> SleepNights {
         var out: [SleepNight] = []
         for (i, v) in deep.enumerated() {
             guard let v else { continue }
             let night = first.adding(days: i)
             let bed = utc.date(from: DateComponents(year: night.year, month: night.month, day: night.day, hour: 23))!
             out.append(SleepNight(night: night, bedtime: bed, wake: bed.addingTimeInterval(8 * 3600), asleep: 420,
-                                  awake: 20 + Double(i), deep: v, source: "Test"))
+                                  awake: 60, deep: v, light: 420 - v - 60, rem: 60, lowestHeartRate: lowest(i), source: "Test"))
         }
         return SleepNights(health: out)
     }
 
-    func testPlanRules() {
-        let first = Day(year: 2026, month: 3, day: 1)
-        let last = first.adding(days: 6)
-        let all = nights([80, 60, 90, 70, 85, 95, 50], from: first)
-        let deep = SleepPlan(metric: .deep, target: 75, isOn: true)
+    func testTheFourNumbersOfANight() throws {
+        let bed = t(0, 23)
+        var n = SleepNight(night: tue, bedtime: bed, wake: bed.addingTimeInterval(8 * 3600), asleep: 420, awake: 60,
+                           deep: 80, light: 270, rem: 70, lowestHeartRate: 52, score: 81, source: "Oura")
+        XCTAssertEqual(SleepMetric.score.value(n), 81)
+        XCTAssertEqual(SleepMetric.lowestHeartRate.value(n), 52)
+        XCTAssertEqual(SleepMetric.deepRem.value(n), 150)
+        XCTAssertEqual(try XCTUnwrap(SleepMetric.efficiency.value(n)), 87.5, accuracy: 0.001)   // 420 of 480
+        n.ouraEfficiency = 89                                                                   // Oura's own wins
+        XCTAssertEqual(SleepMetric.efficiency.value(n), 89)
 
-        var plans = SleepPlans(rule: .fiveOfSeven, plans: [deep])
-        var st = plans.status(deep, nights: all, through: last)
-        XCTAssertEqual(st.week, [true, false, true, false, true, true, false])
-        XCTAssertEqual(st.met, 4)
-        XCTAssertEqual(st.kept, false)
-        XCTAssertEqual(st.summary, "4 of 7")
-        XCTAssertEqual(st.last, 50)
-
-        plans.rule = .everyNight
-        st = plans.status(deep, nights: all, through: last)
-        XCTAssertEqual(st.kept, false)
-        XCTAssertEqual(st.summary, "Missed")
-
-        plans.rule = .average
-        st = plans.status(deep, nights: all, through: last)
-        XCTAssertEqual(st.average ?? 0, 530.0 / 7, accuracy: 0.001)
-        XCTAssertEqual(st.kept, true)
-        XCTAssertEqual(st.summary, "avg 1h 16m")
-
-        // A night without a number is a gap, not a miss.
-        let gappy = nights([80, nil, 90, 70, 85, 95, 80], from: first)
-        plans.rule = .fiveOfSeven
-        st = plans.status(deep, nights: gappy, through: last)
-        XCTAssertEqual(st.week, [true, nil, true, false, true, true, true])
-        XCTAssertEqual(st.counted, 6)
-        XCTAssertEqual(st.kept, true)
-
-        // Score needs the Oura account: nothing to go on.
-        let score = SleepPlan(metric: .score, target: 80, isOn: true)
-        XCTAssertNil(plans.status(score, nights: all, through: last).kept)
-
-        // Time awake: less is better.
-        let awake = SleepPlan(metric: .awake, target: 23, isOn: true)
-        XCTAssertEqual(plans.status(awake, nights: all, through: last).week, [true, true, true, true, false, false, false])
+        let plain = SleepNight(night: tue, bedtime: bed, wake: bed.addingTimeInterval(7 * 3600), asleep: 400, awake: 20, source: "Watch")
+        XCTAssertNil(SleepMetric.deepRem.value(plain))      // no stages, no deep + REM
+        XCTAssertNil(SleepMetric.score.value(plain))
     }
 
-    func testSuggestedPlansFromTheLast30Nights() {
-        let first = Day(year: 2026, month: 3, day: 1)
-        let today = first.adding(days: 30)
-        let all = nights((0..<30).map { 60 + Double($0) }, from: first)    // deep 60–89; awake 20–49
-        let plans = SleepPlans.suggested(nights: all, today: today)
-        XCTAssertEqual(plans.rule, .fiveOfSeven)
-        XCTAssertEqual(plans.plans.map(\.metric), SleepMetric.allCases)
-        XCTAssertEqual(plans[.deep].target, 75)          // 40th percentile, 72, to the nearest 15 min
-        XCTAssertTrue(plans[.deep].isOn)
-        XCTAssertEqual(plans[.awake].target, 35)         // 60th percentile, 37, to the nearest 5 min
-        XCTAssertTrue(plans[.awake].isOn)
-        XCTAssertEqual(plans[.score].target, 80)         // no Oura numbers: the default, and off
-        XCTAssertFalse(plans[.score].isOn)
-        XCTAssertFalse(plans[.restfulness].isOn)
-        XCTAssertFalse(plans[.lowestHeartRate].isOn)
-        XCTAssertEqual(plans.active.map(\.metric), [.deep, .awake])
-
-        let back = SleepPlans.lookBack(plans[.deep], nights: all, today: today)
-        XCTAssertEqual(back.average ?? 0, 74.5, accuracy: 0.001)
-        XCTAssertEqual(back.met, 15)
-        XCTAssertEqual(back.counted, 30)
-
-        let empty = SleepPlans.suggested(nights: SleepNights(health: []), today: today)
-        XCTAssertEqual(empty[.deep].target, 75)
-        XCTAssertEqual(empty.active.map(\.metric), [.awake])
-    }
-
-    func testTargetsStepsAndWords() throws {
+    func testPlanWordsAndSteps() throws {
         XCTAssertEqual(SleepFormat.duration(45), "45 min")
         XCTAssertEqual(SleepFormat.duration(78), "1h 18m")
         XCTAssertEqual(SleepFormat.duration(425), "7h 05m")
-        XCTAssertEqual(SleepMetric.score.targetText(80), "80 or more")
-        XCTAssertEqual(SleepMetric.deep.targetText(75), "1h 15m or more")
-        XCTAssertEqual(SleepMetric.awake.targetText(45), "45 min or less")
-        XCTAssertEqual(SleepMetric.lowestHeartRate.targetText(54), "54 bpm or less")
-        XCTAssertEqual(SleepMetric.lowestHeartRate.format(53.4), "53")
+        XCTAssertEqual(SleepMetric.score.targetText(75), "75 or higher")
+        XCTAssertEqual(SleepMetric.lowestHeartRate.targetText(54), "54 bpm or lower")
+        XCTAssertEqual(SleepMetric.deepRem.targetText(165), "2h 45m or more")
+        XCTAssertEqual(SleepMetric.efficiency.targetText(88), "88% or higher")
+        XCTAssertEqual(SleepMetric.lowestHeartRate.format(53.4), "53 bpm")
+        XCTAssertEqual(SleepMetric.deepRem.lineLabel(165), "2h45")
+        XCTAssertEqual(SleepMetric.lowestHeartRate.lineLabel(54), "54")
+        XCTAssertEqual(SleepMetric.efficiency.lineLabel(88), "88%")
 
-        var p = SleepPlan(metric: .deep, target: 77, isOn: true)
+        var p = SleepPlan(metric: .deepRem, target: 167)
+        XCTAssertEqual(p.share, 75)
         p.stepTarget(up: true)
-        XCTAssertEqual(p.target, 80)
+        XCTAssertEqual(p.target, 170)
         p.stepTarget(up: false)
         p.stepTarget(up: false)
-        XCTAssertEqual(p.target, 70)
-        var hr = SleepPlan(metric: .lowestHeartRate, target: 2, isOn: true)
-        hr.stepTarget(up: false)
-        hr.stepTarget(up: false)
-        XCTAssertEqual(hr.target, 1)
+        XCTAssertEqual(p.target, 160)
+        XCTAssertEqual(p.text, "2h 40m or more on 75% of nights")
+        XCTAssertEqual(p.nightsPerWeek, 6)                  // 5 of 7 is only 71%
+        p.stepShare(up: false)
+        XCTAssertEqual(p.share, 70)
+        XCTAssertEqual(p.nightsPerWeek, 5)
+        for _ in 0..<10 { p.stepShare(up: true) }
+        XCTAssertEqual(p.share, 100)
+        XCTAssertEqual(p.nightsPerWeek, 7)
+        for _ in 0..<20 { p.stepShare(up: false) }
+        XCTAssertEqual(p.share, 50)
+        XCTAssertEqual(p.nightsPerWeek, 4)
 
-        let plans = SleepPlans(rule: .average, plans: [p])
+        var hr = SleepPlan(metric: .lowestHeartRate, target: 31)
+        hr.stepTarget(up: false)
+        hr.stepTarget(up: false)
+        XCTAssertEqual(hr.target, 30)                       // the bottom of its range
+
+        let plans = SleepPlans(plans: [p])
+        XCTAssertEqual(plans.plans.map(\.metric), SleepMetric.allCases)
+        XCTAssertEqual(plans[.score].target, 75)
         let back = try JSONDecoder().decode(SleepPlans.self, from: JSONEncoder().encode(plans))
         XCTAssertEqual(back, plans)
-        XCTAssertEqual(back[.deep].target, 70)
-        XCTAssertFalse(back[.score].isOn)
+        XCTAssertEqual(back[.deepRem].share, 50)
+    }
+
+    func testHowAStretchOfNightsDid() {
+        let first = Day(year: 2026, month: 3, day: 1)
+        let all = nights([80, 60, 90, 70, 85, 95, 50], from: first)          // deep + REM 140 120 150 130 145 155 110
+        let plan = SleepPlan(metric: .deepRem, target: 140)
+        let week = all.stretch(plan, from: first, through: first.adding(days: 6))
+        XCTAssertEqual(week.met, 4)
+        XCTAssertEqual(week.counted, 7)
+        XCTAssertEqual(week.percent, 57)
+        XCTAssertEqual(week.isOnPlan, false)
+        XCTAssertEqual(week.average ?? 0, 950.0 / 7, accuracy: 0.001)
+        XCTAssertEqual(all.stretch(SleepPlan(metric: .deepRem, target: 140, share: 50), from: first, through: first.adding(days: 6)).isOnPlan, true)
+
+        // A night without a number is a gap, not a miss.
+        let gappy = nights([80, nil, 90, 70, 85, 95, 80], from: first)
+        let g = gappy.stretch(plan, from: first, through: first.adding(days: 6))
+        XCTAssertEqual(g.counted, 6)
+        XCTAssertEqual(g.met, 5)
+        XCTAssertEqual(g.isOnPlan, true)
+
+        // No score without Oura: nothing to judge.
+        let score = all.stretch(SleepPlan(metric: .score, target: 75), from: first, through: first.adding(days: 6))
+        XCTAssertNil(score.isOnPlan)
+        XCTAssertNil(score.percent)
+
+        // On plan is what the rounded percent shows: 97 of 130 is 74.6%, shown as 75%.
+        let p75 = SleepPlan(metric: .score, target: 75)
+        XCTAssertEqual(p75.isOnPlan(met: 97, counted: 130), true)
+        XCTAssertEqual(p75.isOnPlan(met: 5, counted: 7), false)
+        XCTAssertEqual(p75.isOnPlan(met: 6, counted: 7), true)
+        XCTAssertNil(p75.isOnPlan(met: 0, counted: 0))
+    }
+
+    func testSuggestionsFromTheLast90Nights() throws {
+        let first = Day(year: 2026, month: 3, day: 1)
+        let today = first.adding(days: 90)
+        // Deep + REM 120 to 209; lowest heart rate 40 to 57.8; efficiency 87.5 every night.
+        let all = nights((0..<90).map { 60 + Double($0) }, from: first, lowest: { 40 + Double($0) * 0.2 })
+
+        // Met on 75% of nights: the 25th percentile (142) down to 140, and for heart rate the 75th
+        // (53.2) up to 54.
+        XCTAssertEqual(SleepPlans.suggestedTarget(.deepRem, share: 75, nights: all, today: today), 140)
+        XCTAssertEqual(SleepPlans.suggestedTarget(.lowestHeartRate, share: 75, nights: all, today: today), 54)
+        XCTAssertEqual(SleepPlans.suggestedTarget(.efficiency, share: 75, nights: all, today: today), 87)
+        XCTAssertEqual(SleepPlans.suggestedTarget(.deepRem, share: 90, nights: all, today: today), 125)
+        XCTAssertNil(SleepPlans.suggestedTarget(.score, share: 75, nights: all, today: today))
+
+        let plans = SleepPlans.suggested(nights: all, today: today)
+        XCTAssertEqual(plans[.deepRem].target, 140)
+        XCTAssertEqual(plans[.lowestHeartRate].target, 54)
+        XCTAssertEqual(plans[.score].target, 75)            // no Oura numbers: the default
+        XCTAssertEqual(plans.plans.map(\.share), [75, 75, 75, 75])
+
+        let back = SleepPlans.lastNinety(plans[.deepRem], nights: all, today: today)
+        XCTAssertEqual(back.met, 70)
+        XCTAssertEqual(back.counted, 90)
+        let hr = SleepPlans.lastNinety(plans[.lowestHeartRate], nights: all, today: today)
+        XCTAssertEqual(hr.met, 71)                          // 40.0 … 54.0
+
+        let empty = SleepPlans.suggested(nights: SleepNights(health: []), today: today)
+        XCTAssertEqual(empty, SleepPlans(plans: []))
+    }
+
+    func testWeeksAndMonthsTheChartsShow() {
+        // 2026 starts on a Thursday: its first week starts Monday, Dec 29, 2025.
+        XCTAssertEqual(SleepPeriods.firstWeek(of: 2026), Day(year: 2025, month: 12, day: 29))
+        XCTAssertEqual(SleepPeriods.weekSlots(in: 2026), 53)
+        XCTAssertEqual(SleepPeriods.weekSlots(in: 2023), 53)
+        XCTAssertEqual(SleepPeriods.weekSlots(in: 2012), 54)   // Sunday Jan 1 to Monday Dec 31
+
+        // On Friday, Dec 11, the week of Dec 7 isn't over; on Monday the 14th it is.
+        let weeks = SleepPeriods.finishedWeeks(in: 2026, today: Day(year: 2026, month: 12, day: 11))
+        XCTAssertEqual(weeks.count, 49)
+        XCTAssertEqual(weeks.last, Day(year: 2026, month: 11, day: 30))
+        XCTAssertEqual(SleepPeriods.finishedWeeks(in: 2026, today: Day(year: 2026, month: 12, day: 14)).last,
+                       Day(year: 2026, month: 12, day: 7))
+        XCTAssertEqual(SleepPeriods.finishedWeeks(in: 2025, today: Day(year: 2026, month: 12, day: 11)).count, 53)
+
+        let months = SleepPeriods.finishedMonths(from: Day(year: 2023, month: 3, day: 14), today: Day(year: 2026, month: 12, day: 11))
+        XCTAssertEqual(months.first, Day(year: 2023, month: 3, day: 1))
+        XCTAssertEqual(months.last, Day(year: 2026, month: 11, day: 1))
+        XCTAssertEqual(months.count, 45)
+        XCTAssertEqual(SleepPeriods.finishedMonths(from: Day(year: 2026, month: 11, day: 5), today: Day(year: 2026, month: 12, day: 1)),
+                       [Day(year: 2026, month: 11, day: 1)])
+        XCTAssertEqual(SleepPeriods.monthEnd(Day(year: 2024, month: 2, day: 1)), Day(year: 2024, month: 2, day: 29))
+    }
+
+    func testDotSizesAndBarScale() {
+        XCTAssertEqual(SleepScoreDots.size(62, plan: 75), 0)
+        XCTAssertEqual(SleepScoreDots.size(75, plan: 75), 0.5)
+        XCTAssertEqual(SleepScoreDots.size(88, plan: 75), 1)
+        XCTAssertEqual(SleepScoreDots.size(97, plan: 75), 1)
+        XCTAssertEqual(SleepScoreDots.size(40, plan: 75), 0)
+
+        // A steady stretch still gets a 10-beat span, centred on it.
+        let hr = SleepBarScale(metric: .lowestHeartRate, values: [53, 55], plan: 54)
+        XCTAssertEqual(hr.low, 47.2, accuracy: 0.001)
+        XCTAssertEqual(hr.high, 59.6, accuracy: 0.001)
+        XCTAssertEqual(hr.fraction(54), 6.8 / 12.4, accuracy: 0.001)
+        XCTAssertEqual(hr.fraction(30), 0)
+
+        let dr = SleepBarScale(metric: .deepRem, values: [100, 250], plan: 165)
+        XCTAssertEqual(dr.low, 73, accuracy: 0.001)
+        XCTAssertEqual(dr.high, 259, accuracy: 0.001)
+        // The plan's line is always in view.
+        let far = SleepBarScale(metric: .score, values: [60, 62], plan: 90)
+        XCTAssertGreaterThan(far.fraction(90), 0.5)
+        XCTAssertLessThan(far.fraction(90), 1)
     }
 
     func testMovingBetweenNights() {

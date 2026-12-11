@@ -154,6 +154,7 @@ struct YearPicker: View {
     @Binding var year: Int
     let first: Int
     let last: Int
+    var chevronWidth: CGFloat = 40
 
     var body: some View {
         HStack(spacing: 0) {
@@ -172,6 +173,6 @@ struct YearPicker: View {
         Image(systemName: name)
             .font(.system(size: 15, weight: .light))
             .foregroundStyle(enabled ? Theme.muted : Theme.line)
-            .frame(width: 40, height: 44)
+            .frame(width: chevronWidth, height: 44)
     }
 }

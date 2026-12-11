@@ -105,38 +105,27 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         snap("43-meditation-swiped")
 
-        // Sleep, from (made-up) Apple Health nights with Oura scores, and its plans.
+        // Sleep, from (made-up) Apple Health nights with Oura scores: a year of nights by score, the
+        // plans, then this year's weeks and every month against them.
         app.buttons["Sleep"].tap()
-        XCTAssertTrue(app.buttons["Night before"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["This Year"].waitForExistence(timeout: 5))
         sleep(1)
-        snap("50-sleep-night")
-        let makeSleepPlans = app.buttons["Make sleep plans"]
-        if makeSleepPlans.waitForExistence(timeout: 3) {
-            makeSleepPlans.tap()
+        snap("50-sleep-nights")
+        let planLink = app.buttons["SleepPlanLink"]
+        if planLink.waitForExistence(timeout: 3) {
+            planLink.tap()
             XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
-            // The on/off circle is a button with the toggle trait, which iOS 17 shows to tests as a
-            // toggle rather than a button.
-            let lowestHR = [app.toggles, app.switches, app.buttons].map { $0["Lowest heart rate"] }
-                .first { $0.exists } ?? app.buttons["Lowest heart rate"]
-            lowestHR.tap()
             sleep(1)
             snap("51-sleep-plans")
             app.buttons["Save"].tap()
             sleep(1)
-            snap("52-sleep-with-plans")
         }
-        app.buttons["Night before"].tap()
+        app.buttons["This Year"].tap()
         sleep(1)
-        snap("53-sleep-night-before")
-        app.buttons["Year"].tap()
+        snap("52-sleep-this-year")
+        app.buttons["All Time"].tap()
         sleep(1)
-        snap("54-sleep-year")
-        let scoreChip = app.buttons["Score"]
-        if scoreChip.waitForExistence(timeout: 3) {
-            scoreChip.tap()
-            sleep(1)
-            snap("55-sleep-year-score")
-        }
+        snap("53-sleep-all-time")
     }
 
     /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.

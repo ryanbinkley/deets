@@ -57,14 +57,17 @@ extension DemoData {
 
 extension DemoData {
     /// Made-up nights as an Oura ring writes them to Apple Health: in bed around 11, five sleep
-    /// cycles (deep early, REM late), a few short wake-ups, and a rough night now and then.
+    /// cycles (deep early, REM late), a few short wake-ups, and a rough night now and then. Four
+    /// years of them, slowly getting better, with the ring off now and then.
     static func sleepNights(today: Day) -> [SleepNight] {
         var rng = SplitMix64(seed: 23)
         var samples: [SleepSample] = []
         var lows: [Day: Double] = [:]
-        for back in 1...430 {
+        for back in 1...1440 {
             let night = today.adding(days: -back)
-            let rough = rng.next() < 0.12
+            let progress = 1 - Double(back) / 1440
+            if rng.next() < 0.04 { continue }
+            let rough = rng.next() < 0.16 - 0.06 * progress
             guard let bed = Calendar.current.date(from: DateComponents(
                 year: night.year, month: night.month, day: night.day, hour: 22, minute: 40 + Int(rng.next() * 70))) else { continue }
             var t = bed
@@ -78,14 +81,14 @@ extension DemoData {
             for cycle in 0..<5 {
                 let deepBase: [Double] = [44, 30, 14, 5, 0]
                 add(.light, 15 + rng.next() * 20)
-                add(.deep, max(0, deepBase[cycle] + rng.next() * 12 - (rough ? 14 : 0)))
+                add(.deep, max(0, deepBase[cycle] * (0.8 + 0.35 * progress) + rng.next() * 12 - (rough ? 14 : 0)))
                 add(.light, 10 + rng.next() * 12)
-                add(.rem, Double(cycle == 0 ? 8 : 14 + cycle * 6) + rng.next() * 8)
+                add(.rem, Double(cycle == 0 ? 8 : 14 + cycle * 6) + rng.next() * 8 + progress * 6)
                 if rng.next() < (rough ? 0.7 : 0.3) { add(.awake, 2 + rng.next() * (rough ? 18 : 8)) }
             }
             add(.awake, 3 + rng.next() * 6)
             samples.append(SleepSample(start: bed, end: t, stage: .inBed, source: "Oura"))
-            lows[night] = (50 + rng.next() * 5 + (rough ? 3 : 0)).rounded()
+            lows[night] = (57 - 5 * progress + rng.next() * 4 + (rough ? 3 : 0)).rounded()
         }
         return SleepNight.nights(from: samples).map { n in
             var n = n
@@ -99,7 +102,7 @@ extension DemoData {
         var rng = SplitMix64(seed: 29)
         return sleepNights(today: today).map { n in
             let deep = n.deep ?? 60
-            let score = 76 + (deep - 70) * 0.18 + (n.asleep - 440) * 0.06 - (n.awake - 30) * 0.25 + (rng.next() - 0.5) * 6
+            let score = 72 + (deep - 110) * 0.18 + (n.asleep - 440) * 0.06 - (n.awake - 30) * 0.25 + (rng.next() - 0.5) * 6
             let rest = 92 - Double(n.wakeups ?? 0) * 3.5 - (n.awake - 20) * 0.45 + (rng.next() - 0.5) * 6
             return OuraNight(night: n.night, hrv: (38 + rng.next() * 22).rounded(),
                              score: Int(min(97, max(45, score)).rounded()),

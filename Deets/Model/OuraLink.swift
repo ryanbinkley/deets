@@ -89,20 +89,20 @@ final class OuraLink: ObservableObject {
 
     // MARK: Sleep
 
-    /// The last few weeks first (for last night and the plans), then the rest of this year and last.
+    /// The last few weeks first, then five years back, so All Time shows years of progress.
     func load() async {
         guard !AppClock.isDemo, isConnected else { return }
         let today = AppClock.today
         do {
             try await fetch(from: today.adding(days: -40), through: today.adding(days: 1))
             if !loadedHistory {
-                try await fetch(from: Day(year: today.year - 1, month: 1, day: 1), through: today.adding(days: -40))
+                try await fetch(from: Day(year: today.year - 5, month: 1, day: 1), through: today.adding(days: -40))
                 loadedHistory = true
             }
             problem = nil
         } catch OuraError.signedOut {
             disconnect()
-            problem = "Oura signed Deets out. Connect again to bring back score and restfulness."
+            problem = "Oura signed Deets out. Connect again to bring back your sleep score."
         } catch {
             problem = "Oura didn’t answer. Your sleep from Apple Health is still here."
         }

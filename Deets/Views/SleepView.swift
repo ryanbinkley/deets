@@ -4,26 +4,23 @@ import DeetsCore
 
 /// The pages inside Sleep.
 enum SleepPage: String, CaseIterable {
-    case night = "Last night", year = "Year"
+    case nights = "Nights", year = "This Year", all = "All Time"
 }
 
-/// Sleep, from Apple Health (any ring or watch) and, when connected, the Oura account: last night's
-/// stages and plans, and a year of nights for one measure at a time.
+/// Sleep against four plans: a year of nights by sleep score, each week of this year, and each
+/// month since the first night. Numbers come from Apple Health and, when connected, the Oura
+/// account. Last night's details stay in the Oura app: Deets is for progress over time.
 struct SleepView: View {
     @ObservedObject private var health = SleepHealth.shared
     @ObservedObject private var oura = OuraLink.shared
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("sleepPlans") private var plansJSON = ""
+    @AppStorage("sleepPlans.v2") private var plansJSON = ""
 
-    @State private var page: SleepPage = .night
-    /// The night on Last night; nil follows the latest.
-    @State private var night: Day?
+    @State private var page: SleepPage = .nights
     @State private var year = AppClock.today.year
-    @State private var metric: SleepMetric?
-    @State private var picked: Day?
     @State private var editingPlans = false
 
-    private var plans: SleepPlans? {
+    private var savedPlans: SleepPlans? {
         guard !plansJSON.isEmpty, let data = plansJSON.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(SleepPlans.self, from: data)
     }
@@ -31,10 +28,11 @@ struct SleepView: View {
     var body: some View {
         let today = AppClock.today
         let all = SleepNights(health: health.nights, oura: oura.nights)
-        let shown = night.flatMap { all[$0] == nil ? nil : $0 } ?? all.latest(today: today)
+        // Until they're set, plans start where the last 90 nights are.
+        let plans = savedPlans ?? SleepPlans.suggested(nights: all, today: today)
 
         VStack(spacing: 0) {
-            header(all, today: today, shown: shown)
+            header(all, today: today)
                 .foregroundStyle(Theme.ink)
                 .frame(height: 44)
                 .padding(.horizontal, 24)
@@ -54,16 +52,18 @@ struct SleepView: View {
                 Spacer()
             case .asked:
                 TabView(selection: $page) {
-                    SleepNightPage(all: all, night: shown, plans: plans, today: today, loaded: health.loaded,
-                                   onPlans: { editingPlans = true })
-                        .tag(SleepPage.night)
-                    SleepYearPage(all: all, year: year, today: today, plans: plans, metric: $metric, picked: $picked)
+                    SleepNightsPage(all: all, plan: plans[.score], year: year, today: today, loaded: health.loaded,
+                                    onPlans: { editingPlans = true })
+                        .tag(SleepPage.nights)
+                    SleepWeeksPage(all: all, plans: plans, today: today, onPlans: { editingPlans = true })
                         .tag(SleepPage.year)
+                    SleepMonthsPage(all: all, plans: plans, today: today, loaded: health.loaded,
+                                    onPlans: { editingPlans = true })
+                        .tag(SleepPage.all)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
-        .onChange(of: year) { _, _ in picked = nil }
         .task {
             await health.refresh()
             await oura.load()
@@ -72,21 +72,21 @@ struct SleepView: View {
             if phase == .active { Task { await health.refresh(); await oura.load() } }
         }
         .sheet(isPresented: $editingPlans) {
-            SleepPlansView(start: plans ?? SleepPlans.suggested(nights: all, today: today), isNew: plans == nil,
-                           today: today, onSave: save, onRemove: { plansJSON = "" })
+            SleepPlansView(start: plans, today: today, onSave: save)
         }
     }
 
     @ViewBuilder
-    private func header(_ all: SleepNights, today: Day, shown: Day?) -> some View {
+    private func header(_ all: SleepNights, today: Day) -> some View {
         HStack(spacing: 0) {
             if health.access == .asked {
-                HStack(spacing: 16) {
+                HStack(spacing: 14) {
                     ForEach(SleepPage.allCases, id: \.self) { item in
                         Button { withAnimation(.easeOut(duration: 0.3)) { page = item } } label: {
                             Text(item.rawValue)
                                 .font(.system(size: 17, weight: page == item ? .semibold : .regular))
                                 .foregroundStyle(page == item ? Theme.ink : Theme.muted)
+                                .lineLimit(1)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -95,32 +95,27 @@ struct SleepView: View {
                         .accessibilityAddTraits(page == item ? .isSelected : [])
                     }
                 }
-                Spacer(minLength: 8)
+                .minimumScaleFactor(0.85)
+                Spacer(minLength: 6)
                 switch page {
-                case .night:
-                    let before = shown.flatMap { all.previous($0) }
-                    let after = shown.flatMap { all.next($0, today: today) }
-                    Button { night = before } label: { arrow("chevron.left", enabled: before != nil) }
-                        .disabled(before == nil)
-                        .accessibilityLabel("Night before")
-                    Button { night = after } label: { arrow("chevron.right", enabled: after != nil) }
-                        .disabled(after == nil)
-                        .accessibilityLabel("Next night")
+                case .nights:
+                    YearPicker(year: $year, first: min(all.first?.year ?? today.year, today.year), last: today.year,
+                               chevronWidth: 32)
                 case .year:
-                    YearPicker(year: $year, first: min(all.first?.year ?? today.year, today.year), last: today.year)
+                    Text(String(SleepWeeksPage.shownYear(today: today)))
+                        .font(.system(size: 15, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                case .all:
+                    let first = min(all.first?.year ?? today.year, today.year)
+                    Text(first == today.year ? String(first) : "\(String(first))–\(String(today.year))")
+                        .font(.system(size: 15, weight: .light))
+                        .foregroundStyle(Theme.muted)
                 }
             } else {
                 Text("Sleep").font(.system(size: 17, weight: .semibold))
                 Spacer()
             }
         }
-    }
-
-    private func arrow(_ name: String, enabled: Bool) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 15, weight: .light))
-            .foregroundStyle(enabled ? Theme.muted : Theme.line)
-            .frame(width: 40, height: 44)
     }
 
     private func save(_ plans: SleepPlans) {
@@ -141,7 +136,7 @@ private struct ConnectSleep: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            Text("Oura, Apple Watch and most sleep apps save each night to Apple Health: when you slept, the stages and your heart rate. Deets reads them to show last night, your year, and how your sleep plans are going.")
+            Text("Oura, Apple Watch and most sleep apps save each night to Apple Health. Deets reads them to follow your sleep plans over weeks, months and years.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -164,117 +159,6 @@ private struct ConnectSleep: View {
     }
 }
 
-// MARK: - Last night
-
-private struct LowReading: Equatable {
-    let at: Date
-    let bpm: Double
-}
-
-private struct SleepNightPage: View {
-    let all: SleepNights
-    let night: Day?
-    let plans: SleepPlans?
-    let today: Day
-    let loaded: Bool
-    let onPlans: () -> Void
-
-    @ObservedObject private var health = SleepHealth.shared
-    @State private var low: LowReading?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let night, let n = all[night] {
-                    nightSummary(n)
-                } else if loaded {
-                    Text("No sleep in Apple Health yet")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(Theme.ink)
-                        .padding(.top, 12)
-                    muted("With an Oura ring, turn on Apple Health in the Oura app (Settings › Apple Health). Apple Watch and most sleep apps save there too. If your sleep is in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
-                        .padding(.top, 10)
-                }
-                if let night {
-                    SleepPlansBlock(all: all, plans: plans, through: night, onTap: onPlans)
-                        .padding(.top, 22)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .task(id: night) {
-            low = nil
-            guard let night, let n = all[night], n.lowestHeartRate != nil else { return }
-            if let r = await SleepHealth.shared.lowestReading(from: n.bedtime, to: n.wake) {
-                low = LowReading(at: r.at, bpm: r.bpm)
-            }
-        }
-    }
-
-    @ViewBuilder private func nightSummary(_ n: SleepNight) -> some View {
-        muted("\(SleepFormat.nightName(n.night)) · \(clock(n.bedtime)) – \(clock(n.wake))", size: 15)
-            .padding(.top, 2)
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(SleepFormat.duration(n.asleep))
-                .font(.system(size: 56, weight: .ultraLight))
-                .tracking(-2)
-                .foregroundStyle(Theme.ink)
-            Text("asleep").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
-        }
-        .padding(.top, 12)
-        .accessibilityElement(children: .combine)
-        muted(inBedLine(n), size: 13).padding(.top, 6)
-        if n.score != nil || n.restfulness != nil {
-            muted(ouraLine(n), size: 13).padding(.top, 3)
-        }
-        Hypnogram(night: n, low: low?.at)
-            .frame(height: Hypnogram.height(n))
-            .padding(.top, 18)
-        muted(stageLine(n), size: 12).padding(.top, 6)
-        if Testing.isTestingBuild, let problem = health.heartRateProblem {
-            Text(problem)
-                .font(.system(size: 11, weight: .light))
-                .foregroundStyle(Theme.accent)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-        }
-    }
-
-    private func inBedLine(_ n: SleepNight) -> String {
-        var line = "\(SleepFormat.duration(n.inBed)) in bed · \(Int((n.efficiency * 100).rounded()))% asleep"
-        if let latency = n.latency, latency >= 1 { line += " · fell asleep in \(Int(latency.rounded())) min" }
-        return line
-    }
-
-    private func ouraLine(_ n: SleepNight) -> String {
-        var parts: [String] = []
-        if let score = n.score { parts.append("Sleep score \(score)") }
-        if let rest = n.restfulness { parts.append("restfulness \(rest)") }
-        return parts.joined(separator: " · ") + " · from Oura"
-    }
-
-    private func stageLine(_ n: SleepNight) -> String {
-        var parts: [String] = []
-        if n.hasStages {
-            parts.append("Deep \(SleepFormat.duration(n.deep ?? 0))")
-            parts.append("REM \(SleepFormat.duration(n.rem ?? 0))")
-            parts.append("light \(SleepFormat.duration(n.light ?? 0))")
-        }
-        parts.append("awake \(SleepFormat.duration(n.awake))")
-        if let hr = n.lowestHeartRate {
-            var text = "lowest heart rate \(Format.whole(hr))"
-            if let low, low.at >= n.bedtime, low.at <= n.wake { text += " at \(clock(low.at)) (dashed)" }
-            parts.append(text)
-        }
-        if let hrv = n.hrv { parts.append("HRV \(Format.whole(hrv)) ms") }
-        return parts.joined(separator: " · ")
-    }
-}
-
-private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
-
 private func muted(_ text: String, size: CGFloat) -> some View {
     Text(text)
         .font(.system(size: size, weight: .light))
@@ -282,285 +166,86 @@ private func muted(_ text: String, size: CGFloat) -> some View {
         .fixedSize(horizontal: false, vertical: true)
 }
 
-/// The night's stages, one lane each, from bedtime to getting up. A dashed line marks the lowest
-/// heart rate.
-private struct Hypnogram: View {
-    let night: SleepNight
-    let low: Date?
+private let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+private let monthLetters = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"]
+private let fullMonthNames = ["January", "February", "March", "April", "May", "June", "July", "August",
+                              "September", "October", "November", "December"]
 
-    static let labelWidth: CGFloat = 52
-    static let laneHeight: CGFloat = 20
-    static let gap: CGFloat = 6
-
-    static func lanes(_ n: SleepNight) -> [SleepStage] { n.hasStages ? [.awake, .rem, .light, .deep] : [.awake, .asleep] }
-    static func height(_ n: SleepNight) -> CGFloat { CGFloat(lanes(n).count) * (laneHeight + gap) + 18 }
-
+/// No sleep in Apple Health at all.
+private struct NoSleepYet: View {
     var body: some View {
-        let lanes = Self.lanes(night)
-        Canvas { ctx, size in
-            let lh = Self.laneHeight, gap = Self.gap, x0 = Self.labelWidth
-            let w = size.width - x0
-            let chartBottom = CGFloat(lanes.count) * (lh + gap)
-            let span = max(60, night.wake.timeIntervalSince(night.bedtime))
-            func x(_ d: Date) -> CGFloat { x0 + CGFloat(d.timeIntervalSince(night.bedtime) / span) * w }
-            func lane(_ stage: SleepStage) -> Int? {
-                let shown: SleepStage = stage == .asleep && night.hasStages ? .light : stage
-                return lanes.firstIndex(of: shown)
-            }
-
-            for (i, stage) in lanes.enumerated() {
-                let cy = CGFloat(i) * (lh + gap) + 3 + lh / 2
-                var line = Path()
-                line.move(to: CGPoint(x: x0, y: cy))
-                line.addLine(to: CGPoint(x: size.width, y: cy))
-                ctx.stroke(line, with: .color(Theme.line), lineWidth: 1)
-                ctx.draw(Text(Self.name(stage)).font(.system(size: 11)).foregroundStyle(Theme.muted),
-                         at: CGPoint(x: 0, y: cy), anchor: .leading)
-            }
-            for seg in night.segments where seg.stage != .inBed {
-                guard let i = lane(seg.stage) else { continue }
-                let a = x(seg.start), b = x(seg.end)
-                let rect = CGRect(x: a, y: CGFloat(i) * (lh + gap) + 3, width: max(1, b - a - 0.5), height: lh)
-                ctx.fill(Path(rect), with: .color(Self.color(seg.stage)))
-            }
-            if let low, low >= night.bedtime, low <= night.wake {
-                var dash = Path()
-                dash.move(to: CGPoint(x: x(low), y: 0))
-                dash.addLine(to: CGPoint(x: x(low), y: chartBottom))
-                ctx.stroke(dash, with: .color(Theme.ink), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-            }
-            // Hour labels: every hour on a short night, every other one otherwise, away from the ends.
-            let every = span > 4 * 3600 ? 2 : 1
-            var hour = Calendar.current.nextDate(after: night.bedtime, matching: DateComponents(minute: 0),
-                                                 matchingPolicy: .nextTime) ?? night.wake
-            while hour < night.wake {
-                let h = Calendar.current.component(.hour, from: hour)
-                let px = x(hour)
-                if h % every == 0, px > x0 + 14, px < size.width - 14 {
-                    ctx.draw(Text(hour.formatted(.dateTime.hour())).font(.system(size: 11)).foregroundStyle(Theme.muted),
-                             at: CGPoint(x: px, y: chartBottom + 4), anchor: .top)
-                }
-                hour = hour.addingTimeInterval(3600)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(label)
-    }
-
-    private var label: String {
-        var parts = ["Sleep stages from \(clock(night.bedtime)) to \(clock(night.wake))"]
-        if night.hasStages {
-            parts.append("deep \(SleepFormat.duration(night.deep ?? 0)), REM \(SleepFormat.duration(night.rem ?? 0)), light \(SleepFormat.duration(night.light ?? 0))")
-        }
-        parts.append("awake \(SleepFormat.duration(night.awake))")
-        return parts.joined(separator: ": ")
-    }
-
-    static func name(_ stage: SleepStage) -> String {
-        switch stage {
-        case .awake: return "Awake"
-        case .rem: return "REM"
-        case .light: return "Light"
-        case .deep: return "Deep"
-        case .asleep: return "Asleep"
-        case .inBed: return "In bed"
-        }
-    }
-
-    static func color(_ stage: SleepStage) -> Color {
-        switch stage {
-        case .awake: return Theme.ink
-        case .deep: return Theme.sleep
-        case .rem, .asleep: return Theme.sleep.opacity(0.6)
-        case .light: return Theme.sleep.opacity(0.28)
-        case .inBed: return Theme.line
+        VStack(alignment: .leading, spacing: 0) {
+            Text("No sleep in Apple Health yet")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 12)
+            muted("With an Oura ring, turn on Apple Health in the Oura app (Settings › Apple Health). Apple Watch and most sleep apps save there too. If your sleep is in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
+                .padding(.top, 10)
         }
     }
 }
 
-/// "Plans · last 7 nights": each plan with a dot per night (blue when met) and the latest number.
-/// Tap to change the plans.
-private struct SleepPlansBlock: View {
+// MARK: - Nights
+
+/// A year of nights, a dot each, sized by sleep score and blue at the plan's score or higher, with
+/// the share of nights that made it for the year and each month.
+private struct SleepNightsPage: View {
     let all: SleepNights
-    let plans: SleepPlans?
-    let through: Day
-    let onTap: () -> Void
-
-    var body: some View {
-        if let plans, !plans.isEmpty {
-            let statuses = plans.active.map { plans.status($0, nights: all, through: through) }
-            let judged = statuses.filter { $0.kept != nil }
-            Button(action: onTap) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionLabel("Plans · last 7 nights")
-                        Spacer()
-                        Text(judged.isEmpty ? plans.rule.name : "\(judged.filter { $0.kept == true }.count) of \(judged.count) kept")
-                            .font(.system(size: 13, weight: .light))
-                            .foregroundStyle(Theme.muted)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .light))
-                            .foregroundStyle(Theme.muted)
-                    }
-                    Hairline().padding(.top, 8)
-                    ForEach(statuses, id: \.plan.metric) { status in
-                        SleepPlanRow(status: status)
-                        Hairline()
-                    }
-                    if plans.active.contains(where: { $0.metric.needsOura }) {
-                        Text(all.hasOura
-                             ? "Score and restfulness come from your Oura account. Everything else is from Apple Health, so any ring or watch works."
-                             : "Score and restfulness need your Oura account: connect it in Settings or in your plans.")
-                            .font(.system(size: 11, weight: .light))
-                            .foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 8)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Change your sleep plans")
-        } else {
-            Button(action: onTap) {
-                HStack(spacing: 12) {
-                    PlusMark(size: 24, color: Theme.sleep)
-                    Text("Make sleep plans").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
-                    Spacer()
-                    Text("deep sleep, time awake…").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Make sleep plans")
-        }
-    }
-}
-
-private struct SleepPlanRow: View {
-    let status: SleepPlanStatus
-
-    var body: some View {
-        let m = status.plan.metric
-        let met = status.week.last.flatMap { $0 } ?? false
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(m.name).font(.system(size: 16, weight: .light)).foregroundStyle(Theme.ink)
-                    if m.needsOura {
-                        Text("Oura").font(.system(size: 11)).foregroundStyle(Theme.muted)
-                    }
-                }
-                Text(m.targetText(status.plan.target))
-                    .font(.system(size: 12, weight: .light))
-                    .foregroundStyle(Theme.muted)
-            }
-            .lineLimit(1)
-            Spacer(minLength: 4)
-            NightDots(week: status.week).frame(width: 84, height: 10)
-            Text(status.last.map { m.format($0) } ?? "—")
-                .font(.system(size: 17, weight: .light))
-                .foregroundStyle(met ? Theme.ink : Theme.muted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 64, alignment: .trailing)
-        }
-        .frame(minHeight: 52)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(m.name), plan \(m.targetText(status.plan.target)). Last night \(status.last.map { m.format($0) } ?? "no number"). Met on \(status.met) of the last 7 nights.")
-    }
-}
-
-/// Seven nights, oldest first: a blue dot when the plan was met, a grey ring when not, a speck for
-/// a night with no number.
-private struct NightDots: View {
-    let week: [Bool?]
-
-    var body: some View {
-        Canvas { ctx, size in
-            let cy = size.height / 2
-            for (i, v) in week.enumerated() {
-                let cx = 6 + CGFloat(i) * 12
-                switch v {
-                case .some(true):
-                    ctx.fill(Path(ellipseIn: CGRect(x: cx - 4, y: cy - 4, width: 8, height: 8)), with: .color(Theme.sleep))
-                case .some(false):
-                    ctx.stroke(Path(ellipseIn: CGRect(x: cx - 3.4, y: cy - 3.4, width: 6.8, height: 6.8)),
-                               with: .color(Theme.dot), lineWidth: 1.2)
-                case .none:
-                    ctx.fill(Path(ellipseIn: CGRect(x: cx - 1.2, y: cy - 1.2, width: 2.4, height: 2.4)), with: .color(Theme.line))
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Year
-
-private struct SleepYearPage: View {
-    let all: SleepNights
+    let plan: SleepPlan
     let year: Int
     let today: Day
-    let plans: SleepPlans?
-    @Binding var metric: SleepMetric?
-    @Binding var picked: Day?
+    let loaded: Bool
+    let onPlans: () -> Void
 
-    private var metrics: [SleepMetric] { SleepMetric.allCases.filter { !$0.needsOura || all.hasOura } }
-
-    private var current: SleepMetric {
-        if let metric, metrics.contains(metric) { return metric }
-        return plans?.active.first { metrics.contains($0.metric) }?.metric ?? .deep
-    }
+    @State private var picked: Day?
 
     var body: some View {
-        let m = current
-        let plan = plans.map { $0[m] }.flatMap { $0.isOn ? $0 : nil }
         let jan1 = Day(year: year, month: 1, day: 1)
         let last = min(today.adding(days: -1), Day(year: year, month: 12, day: 31))
-        let values = all.values(m, from: jan1, through: last)
-        let met = plan.map { p in values.filter { m.meets($0, p.target) }.count }
-        let day = picked ?? all.days.last { $0 >= jan1 && $0 <= last }
+        let stretch = all.stretch(plan, from: jan1, through: last)
+        let target = Format.whole(plan.target)
 
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(metrics, id: \.self) { item in
-                        SmallChip(title: item.shortName, selected: item == m) { metric = item }
-                    }
-                }
-                .padding(.horizontal, 24)
-            }
-            .padding(.top, 6)
-
-            VStack(alignment: .leading, spacing: 0) {
+            if all.isEmpty {
+                if loaded { NoSleepYet() }
+            } else if !all.hasOura {
+                NeedsOura()
+            } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(values.isEmpty ? "—" : m.format(values.reduce(0, +) / Double(values.count)))
+                    Text(stretch.percent.map { "\($0)%" } ?? "—")
                         .font(.system(size: 56, weight: .ultraLight))
                         .tracking(-2)
-                        .foregroundStyle(Theme.ink)
-                    Text(m.averageLabel).font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
-                }
-                .padding(.top, 14)
-                .accessibilityElement(children: .combine)
-
-                HStack(spacing: 6) {
-                    Circle().fill(Theme.sleep).frame(width: 8, height: 8)
-                    Text(planLine(m, plan: plan, met: met, nights: values.count))
-                        .font(.system(size: 13, weight: .light))
+                        .foregroundStyle(stretch.isOnPlan == true ? Theme.sleep : Theme.ink)
+                    Text("of nights at \(target) or higher")
+                        .font(.system(size: 17, weight: .light))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.8)
                 }
-                .padding(.top, 8)
+                .padding(.top, 10)
                 .accessibilityElement(children: .combine)
 
-                let scale = SleepDotScale(values: values)
+                Button(action: onPlans) {
+                    HStack(spacing: 6) {
+                        Text("Plan: \(plan.share)% of nights at \(target) or higher")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+                    }
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("SleepPlanLink")
+                .accessibilityLabel("Plan: \(plan.share)% of nights at \(target) or higher")
+                .accessibilityHint("Change your sleep plans")
+
                 VStack(spacing: 0) {
                     ForEach(1...12, id: \.self) { month in
-                        SleepMonthRow(year: year, month: month, all: all, metric: m, plan: plan, last: last,
-                                      selected: day, scale: scale)
+                        ScoreMonthRow(year: year, month: month, all: all, plan: plan, last: last, selected: picked)
                     }
                 }
                 .overlay {
@@ -572,149 +257,134 @@ private struct SleepYearPage: View {
                             })
                     }
                 }
-                .sensoryFeedback(.selection, trigger: day)
-                .padding(.top, 16)
+                .sensoryFeedback(.selection, trigger: picked)
+                .padding(.top, 8)
                 .layoutPriority(1)
 
-                Text(plan == nil ? "Bigger dot, more of it." : "Bigger dot, more of it. Blue: plan met. Grey: not. Right: nights met each month.")
+                Text("Grey is below \(target).")
                     .font(.system(size: 11, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 6)
 
-                if let day {
-                    SleepNightDetail(night: all[day], day: day, metric: m, metrics: metrics, plans: plans)
+                if let picked, picked.year == year, picked <= last {
+                    NightPeriods(all: all, plan: plan, night: picked, last: last)
                         .padding(.top, 14)
-                        .frame(minHeight: 90, maxHeight: .infinity, alignment: .top)
                 } else {
-                    Spacer()
+                    muted("Drag across the dots to see a night.", size: 13).padding(.top, 14)
                 }
             }
-            .padding(.horizontal, 24)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private func planLine(_ m: SleepMetric, plan: SleepPlan?, met: Int?, nights: Int) -> String {
-        guard nights > 0 else { return "No nights with \(m.name.lowercased()) yet" }
-        guard let plan, let met else { return "\(nights) night\(nights == 1 ? "" : "s") · no plan for \(m.name.lowercased())" }
-        return "Plan met on \(met) of \(nights) nights · \(m.targetText(plan.target))"
+        .onChange(of: year) { _, _ in picked = nil }
     }
 
     private func pick(at point: CGPoint, size: CGSize, last: Day) {
         let month = min(12, max(1, Int(point.y / (size.height / 12)) + 1))
-        let pitch = (size.width - SleepMonthRow.labelWidth - SleepMonthRow.totalWidth) / 31
+        let pitch = (size.width - ScoreMonthRow.labelWidth - ScoreMonthRow.totalWidth) / 31
         let first = Day(year: year, month: month, day: 1)
-        let next = month == 12 ? Day(year: year + 1, month: 1, day: 1) : Day(year: year, month: month + 1, day: 1)
-        let d = min(first.days(to: next), max(1, Int((point.x - SleepMonthRow.labelWidth) / pitch) + 1))
+        let length = first.days(to: SleepPeriods.nextMonth(first))
+        let d = min(length, max(1, Int((point.x - ScoreMonthRow.labelWidth) / pitch) + 1))
         let day = Day(year: year, month: month, day: d)
         guard day <= last, day != picked else { return }
         picked = day
     }
 }
 
-/// A smaller pill for the measures above the year.
-private struct SmallChip: View {
-    let title: String
-    let selected: Bool
-    let action: () -> Void
+/// Without the Oura account there's no sleep score: say so, and offer to connect.
+private struct NeedsOura: View {
+    @ObservedObject private var oura = OuraLink.shared
+    @Environment(\.webAuthenticationSession) private var webAuth
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .light))
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .foregroundStyle(selected ? Theme.paper : Theme.ink)
-                .background(Capsule().fill(selected ? Theme.ink : Color.clear))
-                .overlay(Capsule().stroke(selected ? Theme.ink : Theme.line, lineWidth: 1))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Sleep score comes from Oura")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+            muted("Oura keeps the score to itself: it isn’t in Apple Health. Connect your Oura account to see your nights by score. This Year and All Time already follow lowest heart rate, deep + REM and efficiency from Apple Health.", size: 15)
+                .padding(.top, 10)
+            if oura.isAvailable && !oura.isConnected {
+                Button { Task { await oura.connect(using: webAuth) } } label: {
+                    Text(oura.busy ? "Connecting…" : "Connect Oura")
+                        .font(.system(size: 17))
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .foregroundStyle(Theme.paper)
+                        .background(Capsule().fill(Theme.ink))
+                }
+                .buttonStyle(.plain)
+                .disabled(oura.busy)
+                .padding(.top, 24)
+            } else if oura.isConnected {
+                muted("Getting your nights from Oura…", size: 13).padding(.top, 16)
+            }
+            if let problem = oura.problem {
+                Text(problem)
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// Dot sizes across a year: the 5th percentile gets the smallest dot, the 95th the biggest, and
-/// area grows with the value.
-private struct SleepDotScale {
-    let low: Double
-    let high: Double
-    // Nearly every night has a dot, so the biggest has to fit in one day's width (about 9 points).
-    static let minRadius: CGFloat = 1.6
-    static let maxRadius: CGFloat = 4.3
-
-    init(values: [Double]) {
-        let v = values.sorted()
-        low = v.isEmpty ? 0 : v[Int(0.05 * Double(v.count - 1))]
-        high = v.isEmpty ? 1 : v[Int(0.95 * Double(v.count - 1))]
-    }
-
-    func radius(_ value: Double) -> CGFloat {
-        let t = high > low ? min(1, max(0, (value - low) / (high - low))) : 0.5
-        let a = Self.minRadius * Self.minRadius, b = Self.maxRadius * Self.maxRadius
-        return (a + CGFloat(t) * (b - a)).squareRoot()
-    }
-}
-
-private struct SleepMonthRow: View {
+/// One month of nights: a dot a night, and the share of its nights at the plan's score.
+private struct ScoreMonthRow: View {
     let year: Int
     let month: Int
     let all: SleepNights
-    let metric: SleepMetric
-    let plan: SleepPlan?
+    let plan: SleepPlan
     let last: Day
     let selected: Day?
-    let scale: SleepDotScale
 
     static let height: CGFloat = 26
     static let minHeight: CGFloat = 20
     static let labelWidth: CGFloat = 28
-    static let totalWidth: CGFloat = 34
+    static let totalWidth: CGFloat = 38
     private static let bleed: CGFloat = 10
-    private static let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
     var body: some View {
         let first = Day(year: year, month: month, day: 1)
-        let next = month == 12 ? Day(year: year + 1, month: 1, day: 1) : Day(year: year, month: month + 1, day: 1)
-        let length = first.days(to: next)
-        var values: [Int: Double] = [:]
+        let length = first.days(to: SleepPeriods.nextMonth(first))
+        var scores: [Int: Double] = [:]
         for d in 1...length {
             let day = Day(year: year, month: month, day: d)
             if day > last { break }
-            if let v = all.value(metric, on: day) { values[d] = v }
+            if let v = all.value(.score, on: day) { scores[d] = v }
         }
-        let met = plan.map { p in values.values.filter { metric.meets($0, p.target) }.count }
-        let total = met ?? values.count
+        let met = scores.values.filter { plan.meets($0) }.count
+        let percent = scores.isEmpty ? nil : Int((Double(met) / Double(scores.count) * 100).rounded())
+        let onPlan = plan.isOnPlan(met: met, counted: scores.count) == true
 
         return HStack(spacing: 0) {
-            Text(Self.names[month - 1])
+            Text(monthNames[month - 1])
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
                 .frame(width: Self.labelWidth, alignment: .leading)
             GeometryReader { geo in
                 let pitch = geo.size.width / 31
                 let bleed = Self.bleed
+                let biggest = pitch / 2
                 Canvas { ctx, size in
                     let cy = size.height / 2
                     func circle(_ d: Int, _ r: CGFloat) -> Path {
                         let cx = bleed + pitch * (CGFloat(d) - 0.5)
                         return Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
                     }
+                    func radius(_ score: Double) -> CGFloat {
+                        0.45 + CGFloat(SleepScoreDots.size(score, plan: plan.target)) * (biggest - 0.45)
+                    }
                     var kept = Path(), missed = Path()
-                    for (d, v) in values {
-                        let r = scale.radius(v)
-                        if let plan, !metric.meets(v, plan.target) {
-                            missed.addPath(circle(d, r))
-                        } else {
-                            kept.addPath(circle(d, r))
-                        }
+                    for (d, v) in scores {
+                        if plan.meets(v) { kept.addPath(circle(d, radius(v))) } else { missed.addPath(circle(d, radius(v))) }
                     }
                     ctx.fill(missed, with: .color(Theme.dot))
                     ctx.fill(kept, with: .color(Theme.sleep))
                     if let selected, selected.year == year, selected.month == month {
-                        let r = values[selected.day].map { scale.radius($0) + 1.6 } ?? 3.5
+                        let r = scores[selected.day].map { radius($0) + 1.6 } ?? 3.5
                         ctx.stroke(circle(selected.day, r), with: .color(Theme.ink), lineWidth: 1.5)
                     }
                 }
@@ -722,140 +392,509 @@ private struct SleepMonthRow: View {
                 .offset(x: -bleed)
             }
             .frame(minHeight: Self.minHeight, maxHeight: Self.height)
-            Text(values.isEmpty ? "—" : Format.whole(Double(total)))
-                .font(.system(size: 11, weight: .light))
-                .foregroundStyle(values.isEmpty ? Theme.muted : Theme.ink)
+            Text(percent.map { "\($0)%" } ?? "—")
+                .font(.system(size: 11, weight: onPlan ? .medium : .light))
+                .foregroundStyle(onPlan ? Theme.ink : Theme.muted)
                 .frame(width: Self.totalWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(values.isEmpty ? "\(Self.names[month - 1]): no nights"
-                            : plan == nil ? "\(Self.names[month - 1]): \(values.count) nights"
-                            : "\(Self.names[month - 1]): plan met on \(total) of \(values.count) nights")
+        .accessibilityLabel(scores.isEmpty ? "\(fullMonthNames[month - 1]): no sleep scores"
+                            : "\(fullMonthNames[month - 1]): \(met) of \(scores.count) nights at \(Format.whole(plan.target)) or higher, \(percent ?? 0)%")
     }
 }
 
-/// The picked night under the year: its number for the measure shown, and the others beside it.
-private struct SleepNightDetail: View {
-    let night: SleepNight?
-    let day: Day
-    let metric: SleepMetric
-    let metrics: [SleepMetric]
-    let plans: SleepPlans?
+/// The picked night's score, and how its week, month and year did against the plan.
+private struct NightPeriods: View {
+    let all: SleepNights
+    let plan: SleepPlan
+    let night: Day
+    let last: Day
 
     var body: some View {
+        let monthStart = Day(year: night.year, month: night.month, day: 1)
+        let week = all.stretch(plan, from: night.weekStart, through: min(last, night.weekStart.adding(days: 6)))
+        let month = all.stretch(plan, from: monthStart, through: min(last, SleepPeriods.monthEnd(monthStart)))
+        let year = all.stretch(plan, from: Day(year: night.year, month: 1, day: 1), through: last)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(day.weekdayName), \(day.shortTitle) night").font(.system(size: 17))
+                Text("\(night.weekdayName), \(night.shortTitle) night").font(.system(size: 17))
                 Spacer()
-                Text(night.flatMap { metric.value($0) }.map { "\(metric.shortName) \(metric.format($0))" } ?? "No sleep recorded")
+                Text(all.value(.score, on: night).map { "Score \(Format.whole($0))" } ?? "No score")
                     .font(.system(size: 17, weight: .light))
             }
             .foregroundStyle(Theme.ink)
+            .accessibilityElement(children: .combine)
             Hairline().padding(.top, 10)
-            if let night {
-                let others = metrics.filter { $0 != metric }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 0) {
-                    ForEach(others, id: \.self) { m in
-                        cell(m, night)
-                    }
-                    cell(nil, night)
-                }
+            HStack(alignment: .top, spacing: 16) {
+                cell("Its week", week)
+                cell(fullMonthNames[night.month - 1], month)
+                cell(String(night.year), year)
             }
+            .padding(.top, 10)
         }
     }
 
-    /// One measure, or (for nil) time asleep.
-    @ViewBuilder private func cell(_ m: SleepMetric?, _ night: SleepNight) -> some View {
-        let value: Double? = m == nil ? night.asleep : m!.value(night)
-        let plan = m.flatMap { plans?[$0] }.flatMap { $0.isOn ? $0 : nil }
-        let met = value.map { v in plan.map { m!.meets(v, $0.target) } ?? true } ?? true
-        VStack(spacing: 0) {
-            HStack {
-                Text(m?.shortName ?? "Asleep").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
-                Spacer()
-                Text(value.map { m?.format($0) ?? SleepFormat.duration($0) } ?? "—")
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(met ? Theme.ink : Theme.muted)
-            }
-            .frame(height: 40)
-            Hairline()
+    private func cell(_ title: String, _ s: SleepStretch) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 12, weight: .light)).foregroundStyle(Theme.muted)
+            Text(s.percent.map { "\($0)%" } ?? "—")
+                .font(.system(size: 24, weight: .ultraLight))
+                .foregroundStyle(s.isOnPlan == true ? Theme.sleep : Theme.ink)
+            Text(s.counted == 0 ? "no nights" : "\(s.met) of \(s.counted) nights")
+                .font(.system(size: 12, weight: .light))
+                .foregroundStyle(Theme.muted)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Charts shared by This Year and All Time
+
+/// "Weekly averages" (or the picked week), "Show all" to go back, and the way to the plans.
+private struct PeriodHeader: View {
+    let title: String
+    let picked: Bool
+    let clear: () -> Void
+    let onPlans: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title).font(.system(size: 17)).foregroundStyle(Theme.ink).lineLimit(1)
+            if picked {
+                Button("Show all", action: clear)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sleep)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+            }
+            Spacer(minLength: 4)
+            Button(action: onPlans) {
+                HStack(spacing: 4) {
+                    Text("Plans")
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+                }
+                .font(.system(size: 13, weight: .light))
+                .foregroundStyle(Theme.muted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Plans")
+            .accessibilityHint("Change your sleep plans")
+        }
+    }
+}
+
+private struct ChartKey: View {
+    let unit: String
+    let hint: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 6) {
+                Rectangle().fill(Theme.sleep).frame(width: 8, height: 8)
+                Text("\(unit) on plan")
+            }
+            HStack(spacing: 6) {
+                Rectangle().fill(Theme.dot).frame(width: 8, height: 8)
+                Text("not")
+            }
+            HStack(spacing: 6) {
+                PlanDash().stroke(Theme.ink, style: Theme.planStroke).frame(width: 14, height: 2)
+                Text("plan")
+            }
+            Text(hint).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(.system(size: 12, weight: .light))
+        .foregroundStyle(Theme.muted)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct PlanDash: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return p
+    }
+}
+
+/// One plan's block: its name and plan, the average and share of nights on plan for what's shown,
+/// and a bar per week or month.
+private struct PlanBlock: View {
+    let plan: SleepPlan
+    let slots: Int
+    let bars: [SleepStretch]
+    let selected: Int?
+    let value: String
+    let shareLead: String
+    let shareTail: String
+    let onPlan: Bool
+    var separators: [Int] = []
+    let label: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    SectionLabel(plan.metric.name)
+                    Text("Plan: \(plan.text)")
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("avg").font(.system(size: 12, weight: .light)).foregroundStyle(Theme.muted)
+                        Text(value).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                    }
+                    HStack(spacing: 0) {
+                        Text(shareLead)
+                            .font(.system(size: 12, weight: onPlan ? .medium : .light))
+                            .foregroundStyle(onPlan ? Theme.sleep : Theme.ink)
+                        Text(shareTail).font(.system(size: 12, weight: .light)).foregroundStyle(Theme.muted)
+                    }
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+            .accessibilityElement(children: .combine)
+            PlanBars(plan: plan, slots: slots, bars: bars, selected: selected, separators: separators)
+                .frame(minHeight: 36, maxHeight: 84)
+                .accessibilityElement()
+                .accessibilityLabel(label)
+        }
+    }
+}
+
+/// Bars for one plan, the plan's dashed line and its number at the right. A bar is blue when its
+/// share of nights met the plan.
+private struct PlanBars: View {
+    let plan: SleepPlan
+    let slots: Int
+    let bars: [SleepStretch]
+    let selected: Int?
+    let separators: [Int]
+
+    static let labelWidth: CGFloat = 36
+
+    var body: some View {
+        let scale = SleepBarScale(metric: plan.metric, values: bars.compactMap(\.average), plan: plan.target)
+        Canvas { ctx, size in
+            let plotWidth = size.width - Self.labelWidth
+            let base = size.height - 1
+            let top: CGFloat = 2
+            let slot = plotWidth / CGFloat(max(1, slots))
+            let barWidth = max(1, slot * 0.62)
+            func y(_ v: Double) -> CGFloat { base - CGFloat(scale.fraction(v)) * (base - top) }
+            func line(_ a: CGPoint, _ b: CGPoint) -> Path {
+                var p = Path()
+                p.move(to: a)
+                p.addLine(to: b)
+                return p
+            }
+            if let selected {
+                ctx.fill(Path(CGRect(x: CGFloat(selected) * slot, y: 0, width: slot, height: base)),
+                         with: .color(Theme.line.opacity(0.8)))
+            }
+            for i in separators {
+                ctx.stroke(line(CGPoint(x: CGFloat(i) * slot, y: 0), CGPoint(x: CGFloat(i) * slot, y: base)),
+                           with: .color(Theme.line), lineWidth: 1)
+            }
+            var on = Path(), off = Path()
+            for (i, b) in bars.enumerated() {
+                guard let average = b.average else { continue }
+                let barTop = y(average)
+                let rect = CGRect(x: CGFloat(i) * slot + (slot - barWidth) / 2, y: barTop, width: barWidth, height: max(1, base - barTop))
+                if b.isOnPlan == true { on.addRect(rect) } else { off.addRect(rect) }
+            }
+            ctx.fill(off, with: .color(Theme.dot))
+            ctx.fill(on, with: .color(Theme.sleep))
+            let py = y(plan.target)
+            ctx.stroke(line(CGPoint(x: 0, y: py), CGPoint(x: plotWidth, y: py)), with: .color(Theme.ink), style: Theme.planStroke)
+            ctx.stroke(line(CGPoint(x: 0, y: base + 0.5), CGPoint(x: plotWidth, y: base + 0.5)), with: .color(Theme.line), lineWidth: 1)
+            ctx.draw(Text(plan.metric.lineLabel(plan.target)).font(.system(size: 11)).foregroundStyle(Theme.ink),
+                     at: CGPoint(x: plotWidth + 6, y: py), anchor: .leading)
+        }
+    }
+}
+
+/// Labels under the last chart, centred at `centers` (a share of the plot's width).
+private struct AxisLabels: View {
+    let labels: [(text: String, center: Double)]
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width - PlanBars.labelWidth
+            ForEach(Array(labels.enumerated()), id: \.offset) { _, item in
+                Text(item.text)
+                    .font(.system(size: 10, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize()
+                    .position(x: CGFloat(item.center) * width, y: 7)
+            }
+        }
+        .frame(height: 14)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Drag across the charts to pick a bar; `count` bars can be picked, from the left.
+private struct ScrubArea: ViewModifier {
+    let slots: Int
+    let count: Int
+    @Binding var picked: Int?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                GeometryReader { geo in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                            let width = geo.size.width - PlanBars.labelWidth
+                            guard count > 0, width > 0 else { return }
+                            let i = min(count - 1, max(0, Int(drag.location.x / (width / CGFloat(max(1, slots))))))
+                            if i != picked { picked = i }
+                        })
+                }
+            }
+            .sensoryFeedback(.selection, trigger: picked)
+    }
+}
+
+// MARK: - This Year
+
+/// Each finished week of this year, one chart per plan. The week in progress isn't drawn: this is
+/// for the long run.
+private struct SleepWeeksPage: View {
+    let all: SleepNights
+    let plans: SleepPlans
+    let today: Day
+    let onPlans: () -> Void
+
+    @State private var picked: Int?
+
+    /// This year, or last year until this year's first week is over.
+    static func shownYear(today: Day) -> Int {
+        SleepPeriods.finishedWeeks(in: today.year, today: today).isEmpty ? today.year - 1 : today.year
+    }
+
+    var body: some View {
+        let year = Self.shownYear(today: today)
+        let first = SleepPeriods.firstWeek(of: year)
+        let slots = SleepPeriods.weekSlots(in: year)
+        let weeks = SleepPeriods.finishedWeeks(in: year, today: today)
+        let jan1 = Day(year: year, month: 1, day: 1)
+        let lastNight = min(Day(year: year, month: 12, day: 31), (weeks.last ?? first).adding(days: 6))
+        let week: Day? = picked.flatMap { $0 < weeks.count ? weeks[$0] : nil }
+
+        VStack(alignment: .leading, spacing: 0) {
+            PeriodHeader(title: week.map { "Week of \($0.shortTitle)" } ?? "Weekly averages", picked: week != nil,
+                         clear: { picked = nil }, onPlans: onPlans)
+            ChartKey(unit: "week", hint: "Drag across to see a week")
+            VStack(spacing: 14) {
+                ForEach(SleepMetric.allCases, id: \.self) { m in
+                    let plan = plans[m]
+                    let bars = weeks.map { all.stretch(plan, from: $0, through: $0.adding(days: 6)) }
+                    let shown = week.map { all.stretch(plan, from: $0, through: $0.adding(days: 6)) }
+                        ?? all.stretch(plan, from: jan1, through: lastNight)
+                    let yearStretch = all.stretch(plan, from: jan1, through: lastNight)
+                    PlanBlock(plan: plan, slots: slots, bars: bars, selected: week == nil ? nil : picked,
+                              value: shown.average.map(m.format) ?? "—",
+                              shareLead: shown.counted == 0 ? "" : week == nil ? "\(shown.percent ?? 0)%" : "\(shown.met) of \(shown.counted)",
+                              shareTail: shown.counted == 0 ? "no nights" : week == nil ? " of nights on plan" : " nights on plan",
+                              onPlan: shown.isOnPlan == true,
+                              label: "\(m.name), weekly averages in \(String(year)) against a plan of \(plan.text). \(yearStretch.counted == 0 ? "No nights yet." : "On plan \(yearStretch.percent ?? 0)% of nights.")")
+                }
+            }
+            .padding(.top, 12)
+            .modifier(ScrubArea(slots: slots, count: weeks.count, picked: $picked))
+            AxisLabels(labels: (1...12).map { mo -> (text: String, center: Double) in
+                (monthLetters[mo - 1], (Double(first.days(to: Day(year: year, month: mo, day: 15))) / 7 + 0.5) / Double(slots))
+            })
+            .padding(.top, 4)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+// MARK: - All Time
+
+/// Each finished month since the first night, one chart per plan, and how each year did.
+private struct SleepMonthsPage: View {
+    let all: SleepNights
+    let plans: SleepPlans
+    let today: Day
+    let loaded: Bool
+    let onPlans: () -> Void
+
+    @State private var picked: Int?
+
+    var body: some View {
+        let months = SleepPeriods.finishedMonths(from: all.first ?? today, today: today)
+        VStack(alignment: .leading, spacing: 0) {
+            if months.isEmpty {
+                if all.isEmpty {
+                    if loaded { NoSleepYet() }
+                } else {
+                    muted("All Time fills in once your first full month of sleep is over.", size: 15).padding(.top, 12)
+                }
+            } else {
+                chart(months)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private func chart(_ months: [Day]) -> some View {
+        let slots = months.count
+        let lastNight = SleepPeriods.monthEnd(months[months.count - 1])
+        let years = Array(Set(months.map(\.year))).sorted()
+        let separators = months.indices.filter { $0 > 0 && months[$0].month == 1 }
+        let month: Day? = picked.flatMap { $0 < months.count ? months[$0] : nil }
+
+        PeriodHeader(title: month.map { "\(fullMonthNames[$0.month - 1]) \(String($0.year))" } ?? "Monthly averages",
+                     picked: month != nil, clear: { picked = nil }, onPlans: onPlans)
+        ChartKey(unit: "month", hint: "Drag across to see a month")
+        VStack(spacing: 14) {
+            ForEach(SleepMetric.allCases, id: \.self) { m in
+                let plan = plans[m]
+                let bars = months.map { all.stretch(plan, from: $0, through: SleepPeriods.monthEnd($0)) }
+                let byYear = years.map { y in
+                    (year: y, stretch: all.stretch(plan, from: Day(year: y, month: 1, day: 1),
+                                                   through: min(lastNight, Day(year: y, month: 12, day: 31))))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if let month {
+                        let s = all.stretch(plan, from: month, through: SleepPeriods.monthEnd(month))
+                        block(plan, slots: slots, bars: bars, separators: separators, value: s.average.map(m.format) ?? "—",
+                              lead: s.counted == 0 ? "" : "\(s.percent ?? 0)%",
+                              tail: s.counted == 0 ? "no nights" : " of nights on plan", onPlan: s.isOnPlan == true,
+                              byYear: byYear)
+                    } else {
+                        let known = byYear.filter { $0.stretch.average != nil }
+                        let change: String = {
+                            guard let a = known.first, let b = known.last else { return "—" }
+                            if a.year == b.year { return m.format(a.stretch.average!) }
+                            return "\(m.format(a.stretch.average!)) → \(m.format(b.stretch.average!))"
+                        }()
+                        let span: String = {
+                            guard let a = known.first, let b = known.last, a.year != b.year else { return known.isEmpty ? "no nights" : "so far" }
+                            return "\(String(a.year)) → \(String(b.year))"
+                        }()
+                        block(plan, slots: slots, bars: bars, separators: separators, value: change,
+                              lead: "", tail: span, onPlan: false, byYear: byYear)
+                    }
+                    YearShares(byYear: byYear)
+                }
+            }
+        }
+        .padding(.top, 12)
+        .modifier(ScrubArea(slots: slots, count: months.count, picked: $picked))
+        AxisLabels(labels: years.map { y -> (text: String, center: Double) in
+            let firstIndex = months.firstIndex { $0.year == y } ?? 0
+            let count = months.filter { $0.year == y }.count
+            return (count >= 3 ? String(y) : "", (Double(firstIndex) + Double(count) / 2) / Double(slots))
+        })
+        .padding(.top, 4)
+    }
+
+    private func block(_ plan: SleepPlan, slots: Int, bars: [SleepStretch], separators: [Int], value: String,
+                       lead: String, tail: String, onPlan: Bool,
+                       byYear: [(year: Int, stretch: SleepStretch)]) -> some View {
+        let shares = byYear.map { "\(String($0.year)) \($0.stretch.percent.map { "\($0)%" } ?? "no nights")" }
+        return PlanBlock(plan: plan, slots: slots, bars: bars, selected: picked, value: value, shareLead: lead,
+                         shareTail: tail, onPlan: onPlan, separators: separators,
+                         label: "\(plan.metric.name), monthly averages against a plan of \(plan.text). Nights on plan by year: \(shares.joined(separator: ", ")).")
+    }
+}
+
+/// "On plan  ’23 52%  ’24 61% …", blue where a year met the plan's share. The last four years.
+private struct YearShares: View {
+    let byYear: [(year: Int, stretch: SleepStretch)]
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("On plan")
+            ForEach(byYear.suffix(4), id: \.year) { item in
+                let met = item.stretch.isOnPlan == true
+                HStack(spacing: 3) {
+                    Text("’\(String(format: "%02d", item.year % 100))")
+                    Text(item.stretch.percent.map { "\($0)%" } ?? "—")
+                        .fontWeight(met ? .medium : .light)
+                        .foregroundStyle(met ? Theme.sleep : Theme.ink)
+                }
+            }
+        }
+        .font(.system(size: 12, weight: .light))
+        .foregroundStyle(Theme.muted)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .accessibilityHidden(true)
     }
 }
 
 // MARK: - Plans
 
-/// Turn sleep plans on and off, set each target, and choose what keeping one means.
+/// Each plan's number and the share of nights to meet it on, with what the last 90 nights say.
 struct SleepPlansView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var webAuth
     @ObservedObject private var health = SleepHealth.shared
     @ObservedObject private var oura = OuraLink.shared
     @State private var plans: SleepPlans
-    let isNew: Bool
     let today: Day
     let onSave: (SleepPlans) -> Void
-    let onRemove: () -> Void
 
-    init(start: SleepPlans, isNew: Bool, today: Day, onSave: @escaping (SleepPlans) -> Void, onRemove: @escaping () -> Void) {
+    init(start: SleepPlans, today: Day, onSave: @escaping (SleepPlans) -> Void) {
         _plans = State(initialValue: start)
-        self.isNew = isNew
         self.today = today
         self.onSave = onSave
-        self.onRemove = onRemove
     }
 
     var body: some View {
         let all = SleepNights(health: health.nights, oura: oura.nights)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Button("Cancel") { dismiss() }
-                        .font(.system(size: 17, weight: .light))
-                        .frame(minHeight: 44)
-                    Spacer()
-                    Button("Save") { onSave(plans); dismiss() }
-                        .font(.system(size: 17, weight: .medium))
-                        .frame(minHeight: 44)
+                ZStack {
+                    Text("Sleep plans").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.ink)
+                    HStack {
+                        Button("Cancel") { dismiss() }
+                            .font(.system(size: 17, weight: .light))
+                            .foregroundStyle(Theme.muted)
+                            .frame(minHeight: 44)
+                        Spacer()
+                        Button("Save") { onSave(plans); dismiss() }
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Theme.sleep)
+                            .frame(minHeight: 44)
+                    }
                 }
-                .foregroundStyle(Theme.ink)
 
-                Text("Sleep plans")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(Theme.ink)
-                    .padding(.top, 16)
-                Text("Turn on what you want to keep an eye on. Each one starts from your last 30 nights.")
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
+                muted("Pick a number for each, and how often to hit it.", size: 13).padding(.top, 10)
 
-                Hairline().padding(.top, 18)
                 ForEach(SleepMetric.allCases, id: \.self) { m in
                     row(m, all: all)
                     Hairline()
                 }
 
-                SectionLabel("A plan is kept").padding(.top, 22)
-                HStack(spacing: 8) {
-                    ForEach(SleepPlans.Rule.allCases, id: \.self) { rule in
-                        SmallChip(title: rule.name, selected: plans.rule == rule) { plans.rule = rule }
-                    }
-                }
-                .padding(.top, 8)
-                Text(plans.rule.explanation)
-                    .font(.system(size: 12, weight: .light))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
+                muted("Suggestions are the number you hit on that share of your last 90 nights, so a plan starts where you are. Numbers come from your Oura account when it’s connected, and Apple Health otherwise; they stay on this iPhone.", size: 12)
+                    .padding(.top, 12)
 
                 if oura.isAvailable && !oura.isConnected {
                     HStack(spacing: 12) {
-                        Text("Score and restfulness aren’t in Apple Health. Connect your Oura account to add them.")
-                            .font(.system(size: 13, weight: .light))
-                            .foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
+                        muted("Sleep score isn’t in Apple Health. Connect your Oura account to add it.", size: 13)
                         Spacer(minLength: 0)
                         Button { Task { await oura.connect(using: webAuth) } } label: {
                             Text(oura.busy ? "Connecting…" : "Connect Oura")
@@ -872,7 +911,7 @@ struct SleepPlansView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
-                    .padding(.top, 20)
+                    .padding(.top, 16)
                 }
                 if let problem = oura.problem {
                     Text(problem)
@@ -881,12 +920,12 @@ struct SleepPlansView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 6)
                 }
-
-                if !isNew {
-                    Button("Stop following sleep plans", role: .destructive) { onRemove(); dismiss() }
-                        .font(.system(size: 15, weight: .light))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.top, 24)
+                if Testing.isTestingBuild, let problem = health.heartRateProblem {
+                    Text(problem)
+                        .font(.system(size: 11, weight: .light))
+                        .foregroundStyle(Theme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
                 }
             }
             .padding(.horizontal, 24)
@@ -899,78 +938,112 @@ struct SleepPlansView: View {
 
     @ViewBuilder private func row(_ m: SleepMetric, all: SleepNights) -> some View {
         let plan = plans[m]
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
-                Button { plans[m].isOn.toggle() } label: {
-                    ZStack {
-                        Circle().fill(plan.isOn ? Theme.sleep : Color.clear)
-                        Circle().stroke(plan.isOn ? Theme.sleep : Theme.line, lineWidth: 1.25)
-                        if plan.isOn {
-                            Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.paper)
-                        }
-                    }
-                    .frame(width: 24, height: 24)
-                    .frame(width: 44, height: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(m.name)
-                .accessibilityValue(plan.isOn ? "On" : "Off")
-                .accessibilityAddTraits(.isToggle)
-                .padding(.trailing, -20)
+        let back = SleepPlans.lastNinety(plan, nights: all, today: today)
+        let suggestion = SleepPlans.suggestedTarget(m, share: plan.share, nights: all, today: today)
+        let percent = back.counted > 0 ? Int((Double(back.met) / Double(back.counted) * 100).rounded()) : nil
+        let met = plan.isOnPlan(met: back.met, counted: back.counted) == true
 
-                HStack(spacing: 6) {
-                    Text(m.name).font(.system(size: 16, weight: .light))
-                        .foregroundStyle(plan.isOn ? Theme.ink : Theme.muted)
-                    if m.needsOura { Text("Oura").font(.system(size: 11)).foregroundStyle(Theme.muted) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel(m.name)
+                Spacer()
+                Text(m.needsOura || all.hasOura ? "Oura" : "Apple Health")
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(Theme.muted)
+            }
+            HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(number(m, plan.target)).font(.system(size: 30, weight: .ultraLight)).foregroundStyle(Theme.ink)
+                    Text(direction(m)).font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
                 }
-                .lineLimit(1)
+                .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
+                stepButton("−", "\(m.name): lower the number") { plans[m].stepTarget(up: false) }
+                stepButton("+", "\(m.name): raise the number") { plans[m].stepTarget(up: true) }
             }
-            // The target gets its own line so the names fit.
-            if plan.isOn {
-                HStack(spacing: 8) {
-                    stepButton("−", "Lower \(m.name.lowercased())") { plans[m].stepTarget(up: false) }
-                    Text(m.targetText(plan.target))
-                        .font(.system(size: 15, weight: .light))
-                        .foregroundStyle(Theme.ink)
+            .padding(.top, 2)
+            HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("on").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                    Text("\(plan.share)%").font(.system(size: 22, weight: .ultraLight)).foregroundStyle(Theme.ink)
+                    Text("of nights · \(plan.nightsPerWeek) of 7 a week")
+                        .font(.system(size: 13, weight: .light))
+                        .foregroundStyle(Theme.muted)
                         .lineLimit(1)
-                        .frame(minWidth: 110)
-                    stepButton("+", "Raise \(m.name.lowercased())") { plans[m].stepTarget(up: true) }
-                    Spacer(minLength: 0)
+                        .minimumScaleFactor(0.85)
                 }
-                .padding(.leading, 34)
-                .padding(.top, -6)
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 4)
+                stepButton("−", "\(m.name): fewer nights") { plans[m].stepShare(up: false) }
+                stepButton("+", "\(m.name): more nights") { plans[m].stepShare(up: true) }
             }
-            Text(note(plan, all: all))
-                .font(.system(size: 12, weight: .light))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 36)
+            .padding(.top, 4)
+            HStack(spacing: 4) {
+                if let percent {
+                    HStack(spacing: 0) {
+                        Text("Last 90 nights: ")
+                        Text("\(percent)%")
+                            .fontWeight(met ? .medium : .light)
+                            .foregroundStyle(met ? Theme.sleep : Theme.ink)
+                        Text(" on plan")
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    Text(m.needsOura && !all.hasOura ? "Comes from your Oura account" : "No nights in the last 90")
+                }
+                Spacer(minLength: 4)
+                if let suggestion {
+                    if suggestion == plan.target {
+                        Text("Matches your history")
+                    } else {
+                        Button { plans[m].target = suggestion } label: {
+                            HStack(spacing: 0) {
+                                Text("Suggest \(m.format(suggestion)) · ").foregroundStyle(Theme.muted)
+                                Text("Use").fontWeight(.medium).foregroundStyle(Theme.sleep)
+                            }
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(m.name): use the suggestion, \(m.format(suggestion))")
+                    }
+                }
+            }
+            .font(.system(size: 12, weight: .light))
+            .foregroundStyle(Theme.muted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .frame(minHeight: 36)
         }
-        .padding(.vertical, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
         .sensoryFeedback(.selection, trigger: plan)
+    }
+
+    /// "75", "54", "2h 45m", "88%": the number, with the unit in `direction` for heart rate.
+    private func number(_ m: SleepMetric, _ v: Double) -> String {
+        m == .lowestHeartRate ? Format.whole(v) : m.format(v)
+    }
+
+    private func direction(_ m: SleepMetric) -> String {
+        switch m {
+        case .lowestHeartRate: return "bpm or lower"
+        case .deepRem: return "or more"
+        default: return "or higher"
+        }
     }
 
     private func stepButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(symbol)
-                .font(.system(size: 18, weight: .ultraLight))
+                .font(.system(size: 20, weight: .ultraLight))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 32, height: 32)
+                .frame(width: 40, height: 40)
                 .overlay(Circle().stroke(Theme.line, lineWidth: 1))
-                .frame(width: 36, height: 44)
+                .frame(width: 46, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    private func note(_ plan: SleepPlan, all: SleepNights) -> String {
-        let back = SleepPlans.lookBack(plan, nights: all, today: today)
-        guard let average = back.average else {
-            return plan.metric.needsOura ? "Comes from your Oura account" : "No nights to go on yet"
-        }
-        return "Last 30 nights: \(plan.metric.format(average)) on average · would have met it on \(back.met) of \(back.counted)"
     }
 }

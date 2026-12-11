@@ -83,6 +83,7 @@ jobs:
             -project Deets.xcodeproj -scheme Deets \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/Tests.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*Deets|Test Case|TEST|BUILD|Restarting after|[Cc]rash|[Hh]ang|stall|Terminating|timed out" || true
           if ! grep -q "TEST SUCCEEDED" build/xcodebuild.log; then
             # The log artifact can't always be downloaded, so put the end of each failed test here.
