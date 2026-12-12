@@ -143,6 +143,10 @@ enum CheckIns {
             content.body = checkIn.message
             content.categoryIdentifier = category
             content.userInfo = ["from": checkIn.from.key, "through": checkIn.through.key]
+            // A sound (and the buzz that comes with it), so the check-in is noticed: without one it
+            // arrives silently and is easy to miss on a locked iPhone.
+            content.sound = .default
+            content.interruptionLevel = .active
             requests.append(UNNotificationRequest(identifier: prefix + night.key, content: content,
                                                   trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
         }
