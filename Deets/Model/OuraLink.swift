@@ -29,14 +29,25 @@ final class OuraLink: ObservableObject {
     @Published private(set) var busy = false
     /// What went wrong, in words for the person ("Oura didn't answer. Try again in a moment.").
     @Published var problem: String?
+    /// True once the first load since launch has finished (or failed), so Sleep can tell "still
+    /// coming" from "nothing there".
+    @Published private(set) var fetchedOnce = false
 
     private var tokens: Tokens?
     private var loadedHistory = false
+    /// What Oura sent, kept (in memory) so each new batch adds to the nights rather than replacing them.
+    private var sleepDocs: [String: OuraSleep] = [:]
+    private var dailyDocs: [String: OuraDailySleep] = [:]
+    private var lastLoad: Date?
+    private var running: Task<Void, Never>?
+    /// The sign-in renewal under way: Oura's refresh tokens work once, so requests share one renewal.
+    private var renewing: Task<Tokens, Error>?
 
     private init() {
         if AppClock.isDemo {
             isConnected = true
             nights = DemoData.ouraNights(today: AppClock.today)
+            fetchedOnce = true
         } else {
             tokens = Tokens.saved
             isConnected = tokens != nil
@@ -70,7 +81,9 @@ final class OuraLink: ObservableObject {
             tokens?.save()
             isConnected = true
             loadedHistory = false
-            await load()
+            sleepDocs = [:]
+            dailyDocs = [:]
+            await load(force: true)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch {
@@ -83,22 +96,64 @@ final class OuraLink: ObservableObject {
         tokens = nil
         isConnected = false
         nights = []
+        sleepDocs = [:]
+        dailyDocs = [:]
         loadedHistory = false
+        lastLoad = nil
         problem = nil
     }
 
     // MARK: Sleep
 
-    /// The last few weeks first, then five years back, so All Time shows years of progress.
-    func load() async {
+    /// First every score since five Januaries ago (small) and this year's nights, so Nights and This
+    /// Year fill in together; then the older years' nights, a year per request, all at once. After
+    /// that, only the last few weeks, at most every ten minutes, and one load at a time.
+    func load(force: Bool = false) async {
         guard !AppClock.isDemo, isConnected else { return }
+        if let running {
+            await running.value
+            return
+        }
+        if !force, let lastLoad, Date().timeIntervalSince(lastLoad) < 10 * 60 { return }
+        let task = Task { await self.fetchAll() }
+        running = task
+        await task.value
+        running = nil
+    }
+
+    private func fetchAll() async {
         let today = AppClock.today
+        let tomorrow = today.adding(days: 1)
+        let firstYear = today.year - 5
         do {
-            try await fetch(from: today.adding(days: -40), through: today.adding(days: 1))
-            if !loadedHistory {
-                try await fetch(from: Day(year: today.year - 5, month: 1, day: 1), through: today.adding(days: -40))
-                loadedHistory = true
+            if loadedHistory {
+                let recent = today.adding(days: -40)
+                try await fetch(sleepFrom: recent, dailyFrom: recent, through: tomorrow)
+            } else {
+                try await fetch(sleepFrom: Day(year: today.year, month: 1, day: 1),
+                                dailyFrom: Day(year: firstYear, month: 1, day: 1), through: tomorrow)
+                fetchedOnce = true
+                let years = Array(firstYear..<today.year)
+                let older = await withTaskGroup(of: [OuraSleep]?.self, returning: ([OuraSleep], Bool).self) { group in
+                    for year in years {
+                        group.addTask {
+                            try? await self.pages("sleep", from: Day(year: year, month: 1, day: 1),
+                                                  through: Day(year: year, month: 12, day: 31))
+                        }
+                    }
+                    var docs: [OuraSleep] = []
+                    var missed = false
+                    for await batch in group {
+                        if let batch { docs += batch } else { missed = true }
+                    }
+                    return (docs, missed)
+                }
+                add(sleep: older.0, daily: [])
+                await rebuild()
+                // A year that didn't come is asked for again next time.
+                loadedHistory = !older.1
             }
+            lastLoad = Date()
             problem = nil
         } catch OuraError.signedOut {
             disconnect()
@@ -106,15 +161,27 @@ final class OuraLink: ObservableObject {
         } catch {
             problem = "Oura didn’t answer. Your sleep from Apple Health is still here."
         }
+        fetchedOnce = true
     }
 
-    private func fetch(from: Day, through: Day) async throws {
-        async let sleep: [OuraSleep] = pages("sleep", from: from, through: through)
-        async let daily: [OuraDailySleep] = pages("daily_sleep", from: from, through: through)
-        let fresh = OuraNight.nights(sleep: try await sleep, daily: try await daily)
-        var all = Dictionary(nights.map { ($0.night, $0) }, uniquingKeysWith: { _, b in b })
-        for n in fresh { all[n.night] = n }
-        nights = all.values.sorted { $0.night < $1.night }
+    private func fetch(sleepFrom: Day, dailyFrom: Day, through: Day) async throws {
+        async let sleep: [OuraSleep] = pages("sleep", from: sleepFrom, through: through)
+        async let daily: [OuraDailySleep] = pages("daily_sleep", from: dailyFrom, through: through)
+        let (s, d) = try await (sleep, daily)
+        add(sleep: s, daily: d)
+        await rebuild()
+    }
+
+    private func add(sleep: [OuraSleep], daily: [OuraDailySleep]) {
+        for doc in sleep { sleepDocs[doc.day + "|" + doc.bedtimeStart] = doc }
+        for doc in daily { dailyDocs[doc.day] = doc }
+    }
+
+    /// The nights, from everything Oura has sent, worked out off the main thread.
+    private func rebuild() async {
+        let sleep = Array(sleepDocs.values)
+        let daily = Array(dailyDocs.values)
+        nights = await Task.detached(priority: .userInitiated) { OuraNight.nights(sleep: sleep, daily: daily) }.value
     }
 
     private func pages<Item: Codable & Sendable>(_ path: String, from: Day, through: Day) async throws -> [Item] {
@@ -131,7 +198,7 @@ final class OuraLink: ObservableObject {
         return out
     }
 
-    private func get<T: Decodable>(_ url: URL, retried: Bool = false) async throws -> T {
+    private func get<T: Decodable & Sendable>(_ url: URL, retried: Bool = false) async throws -> T {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -142,18 +209,27 @@ final class OuraLink: ObservableObject {
         }
         if status == 401 || status == 403 { throw OuraError.signedOut }
         guard status == 200 else { throw OuraError.http(status) }
-        return try JSONDecoder().decode(T.self, from: data)
+        // Years of nights is megabytes of JSON: read it off the main thread.
+        return try await Task.detached(priority: .userInitiated) { try JSONDecoder().decode(T.self, from: data) }.value
     }
 
-    /// A current access token, renewed through the helper when it's about to run out.
+    /// A current access token, renewed through the helper when it's about to run out. Requests that
+    /// need it at the same moment share one renewal, since a refresh token works only once.
     private func accessToken() async throws -> String {
         guard let current = tokens else { throw OuraError.signedOut }
         if current.expires > Date().addingTimeInterval(120) { return current.access }
+        if let renewing { return try await renewing.value.access }
         guard let refresh = current.refresh else { throw OuraError.signedOut }
-        do {
-            var renewed = try await helper("refresh", ["refresh_token": refresh])
+        let task = Task { () throws -> Tokens in
+            var renewed = try await self.helper("refresh", ["refresh_token": refresh])
             // Oura's refresh tokens work once; if it didn't send a new one, keep the old.
             if renewed.refresh == nil { renewed.refresh = refresh }
+            return renewed
+        }
+        renewing = task
+        defer { renewing = nil }
+        do {
+            let renewed = try await task.value
             tokens = renewed
             renewed.save()
             return renewed.access

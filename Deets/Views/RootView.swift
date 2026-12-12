@@ -111,6 +111,8 @@ struct RootView: View {
             if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
+            // Start reading sleep now, so it's there when Sleep is opened.
+            if showSleep { Task { await SleepData.refresh() } }
             // Shared first launches that couldn't be sent yet (testing builds only).
             Task { await TesterUploads.shared.flush() }
         }
@@ -123,7 +125,10 @@ struct RootView: View {
         .onChange(of: entries.count) { _, _ in refreshSystemHooks() }
         .onChange(of: overrides.count) { _, _ in refreshSystemHooks() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refreshSystemHooks() }
+            if phase == .active {
+                refreshSystemHooks()
+                if showSleep { Task { await SleepData.refresh() } }
+            }
         }
     }
 

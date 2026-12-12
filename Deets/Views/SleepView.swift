@@ -53,7 +53,7 @@ struct SleepView: View {
             case .asked:
                 TabView(selection: $page) {
                     SleepNightsPage(all: all, plan: plans[.score], year: year, today: today, loaded: health.loaded,
-                                    onPlans: { editingPlans = true })
+                                    waitingForOura: oura.isConnected && !oura.fetchedOnce, onPlans: { editingPlans = true })
                         .tag(SleepPage.nights)
                     SleepWeeksPage(all: all, plans: plans, today: today, onPlans: { editingPlans = true })
                         .tag(SleepPage.year)
@@ -64,12 +64,10 @@ struct SleepView: View {
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
-        .task {
-            await health.refresh()
-            await oura.load()
-        }
+        // Both sources at once; a load from the last few minutes (or the one started at launch) is used.
+        .task { await SleepData.refresh() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await health.refresh(); await oura.load() } }
+            if phase == .active { Task { await SleepData.refresh() } }
         }
         .sheet(isPresented: $editingPlans) {
             SleepPlansView(start: plans, today: today, onSave: save)
@@ -171,6 +169,20 @@ private let monthLetters = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N
 private let fullMonthNames = ["January", "February", "March", "April", "May", "June", "July", "August",
                               "September", "October", "November", "December"]
 
+/// While sleep is still being read: a quiet line and a spinner, rather than an empty page.
+private struct Getting: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(text).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.muted)
+        }
+        .padding(.top, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// No sleep in Apple Health at all.
 private struct NoSleepYet: View {
     var body: some View {
@@ -195,6 +207,8 @@ private struct SleepNightsPage: View {
     let year: Int
     let today: Day
     let loaded: Bool
+    /// Oura is connected and its first nights haven't come yet.
+    let waitingForOura: Bool
     let onPlans: () -> Void
 
     @State private var picked: Day?
@@ -206,10 +220,12 @@ private struct SleepNightsPage: View {
         let target = Format.whole(plan.target)
 
         VStack(alignment: .leading, spacing: 0) {
-            if all.isEmpty {
-                if loaded { NoSleepYet() }
+            if all.isEmpty && !loaded {
+                Getting(text: "Getting your sleep…")
+            } else if all.isEmpty && !waitingForOura {
+                NoSleepYet()
             } else if !all.hasOura {
-                NeedsOura()
+                if waitingForOura { Getting(text: "Getting your sleep scores from Oura…") } else { NeedsOura() }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(stretch.percent.map { "\($0)%" } ?? "—")
@@ -755,7 +771,7 @@ private struct SleepMonthsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             if months.isEmpty {
                 if all.isEmpty {
-                    if loaded { NoSleepYet() }
+                    if loaded { NoSleepYet() } else { Getting(text: "Getting your sleep…") }
                 } else {
                     muted("All Time fills in once your first full month of sleep is over.", size: 15).padding(.top, 12)
                 }
