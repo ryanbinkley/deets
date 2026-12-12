@@ -60,7 +60,7 @@ public struct SleepSegment: Hashable, Codable, Sendable {
 
 /// One night's sleep: the main sleep of the night (the longest, so a nap doesn't replace it), from
 /// one source (the one with the most sleep, so a ring and a watch on the same night don't add up).
-public struct SleepNight: Hashable, Sendable {
+public struct SleepNight: Hashable, Codable, Sendable {
     /// The evening the night started.
     public var night: Day
     public var bedtime: Date

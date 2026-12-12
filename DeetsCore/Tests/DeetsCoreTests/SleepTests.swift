@@ -369,6 +369,16 @@ final class SleepTests: XCTestCase {
         XCTAssertLessThan(far.fraction(90), 1)
     }
 
+    func testANightSurvivesBeingSavedOnThePhone() throws {
+        let bed = Date(timeIntervalSince1970: 1_780_000_000)
+        let n = SleepNight(night: Day(year: 2026, month: 3, day: 3), bedtime: bed, wake: bed.addingTimeInterval(8 * 3600),
+                           asleep: 440, awake: 40, deep: 80, rem: 95, wakeups: 2, lowestHeartRate: 52, score: 84,
+                           ouraEfficiency: 91, segments: [SleepSegment(stage: .deep, start: bed, end: bed.addingTimeInterval(600))],
+                           source: "Oura", fromOura: true)
+        let back = try JSONDecoder().decode(SleepNight.self, from: JSONEncoder().encode(n))
+        XCTAssertEqual(back, n)
+    }
+
     func testMovingBetweenNights() {
         let d = { (n: Int) in Day(year: 2026, month: 3, day: n) }
         let all = nights([80, nil, 70, nil, nil, 60], from: d(1))      // the 1st, 3rd and 6th

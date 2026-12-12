@@ -19,12 +19,14 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   missed day. Tap or drag for a day's sessions. An optional plan: sessions or minutes a month or a year,
   with how far ahead or behind an even pace. Read only, kept in memory, never copied to iCloud.
   Settings → Sections hides it.
-- **Sleep**: nights read from Apple Health (Oura, Apple Watch or any sleep app). **Last night** shows
-  the stages from bedtime to getting up, time awake, the lowest heart rate and each sleep plan over
-  the last 7 nights; **Year** shows one measure at a time, a cobalt dot per night sized by the value.
-  Plans follow sleep score, restfulness, deep sleep, time awake or lowest heart rate, kept 5 nights a
-  week, every night or on average. **Connect Oura** (optional) adds score, restfulness and HRV from
-  the Oura account; see `docs/OURA_SETUP.md`. Read only, kept in memory, never copied to iCloud.
+- **Sleep**: progress against four plans (sleep score, lowest heart rate, deep + REM and
+  efficiency), each with its own number and its own share of nights. **Nights** is a year of dots
+  sized by sleep score, blue at the plan or higher; **This Year** is weekly averages and **All Time**
+  monthly averages since the first night, finished weeks and months only. Nights come from Apple
+  Health (Oura, Apple Watch or any sleep app); **Connect Oura** (optional) adds the sleep score from
+  the Oura account; see `docs/OURA_SETUP.md`. Read only. A copy stays on the iPhone so Sleep opens at
+  once and only new nights are fetched: locked while the phone is locked, left out of iCloud backups,
+  and the Oura part deleted when Oura is disconnected.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
   violet `#8A4DFF`, sleep cobalt `#2F6BFF`, and for later workouts green `#0FA855` (`#1FD173` dark)
   and weight marigold `#F0A000` (`#FFB627` dark).

@@ -5,8 +5,8 @@ import DeetsCore
 /// Sleep from Apple Health: the stages any ring, watch or app writes there (Oura included), and
 /// heart rate to find each night's lowest.
 ///
-/// Like Meditation, only read and kept in memory while the app runs: Apple Health stays the record,
-/// and nothing from it goes to iCloud.
+/// Only read: Apple Health stays the record. The nights worked out from it are kept on this iPhone
+/// (see `SleepCache`) so Sleep opens straight away, and nothing from it goes to iCloud.
 @MainActor
 final class SleepHealth: ObservableObject {
     static let shared = SleepHealth()
@@ -43,11 +43,17 @@ final class SleepHealth: ObservableObject {
     /// app and the launch preload all ask, and a fresh load or the one already running answers them.
     private var lastLoad: Date?
     private var running: Task<Void, Never>?
+    /// From the copy on this iPhone: the last day read, and when everything was last read from the
+    /// start. With them, a load reads only the last couple of weeks.
+    private var readThrough: Day?
+    private var fullReadAt: Date?
+    private var restoring: Task<Void, Never>?
     /// A load from the last few minutes is fresh enough: nothing in the past changes that fast.
     private static let freshFor: TimeInterval = 10 * 60
 
     func refresh(force: Bool = false) async {
         guard !AppClock.isDemo, access != .unavailable else { return }
+        await restore()
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)
         access = status == .shouldRequest ? .notAsked : .asked
         checked = true
@@ -73,6 +79,25 @@ final class SleepHealth: ObservableObject {
         return c.date(from: DateComponents(year: AppClock.today.year - 5, month: 1, day: 1)) ?? Date.distantPast
     }
 
+    /// The nights kept on this iPhone from last time, shown at once while new ones are read.
+    private func restore() async {
+        if restoring == nil { restoring = Task { await self.readCache() } }
+        await restoring?.value
+    }
+
+    private func readCache() async {
+        let cache = await Task.detached(priority: .userInitiated) {
+            SleepCache.load(HealthSleepCache.self, from: SleepCache.health)
+        }.value
+        guard let cache, nights.isEmpty else { return }
+        nights = cache.nights
+        readThrough = cache.readThrough
+        fullReadAt = cache.fullReadAt
+        loaded = true
+        access = .asked
+        checked = true
+    }
+
     private func load() async {
         if let running {
             await running.value
@@ -86,7 +111,13 @@ final class SleepHealth: ObservableObject {
     }
 
     private func read() async {
-        let from = loadFrom
+        let today = AppClock.today
+        // Everything from five Januaries ago the first time and once a week (in case older nights
+        // changed); otherwise from two weeks before the last read, since late syncs land there.
+        let full = readThrough == nil || Date().timeIntervalSince(fullReadAt ?? .distantPast) > 7 * 86_400
+        let since = full ? Day(year: today.year - 5, month: 1, day: 1) : (readThrough ?? today).adding(days: -14)
+        let from = full ? loadFrom : since.adding(days: -1).date   // noon the day before: whole nights
+        let kept = nights
         let store = self.store
         // The nights' stages and the heart rate at the same time, each off the main thread.
         async let stages = Self.sleepSamples(store: store, from: from)
@@ -119,8 +150,19 @@ final class SleepHealth: ObservableObject {
             }
             for (index, low) in found { built[index].lowestHeartRate = low }
         }
+        if !full {
+            built = kept.filter { $0.night < since } + built.filter { $0.night >= since }
+        }
         nights = built
         loaded = true
+        readThrough = today
+        if full { fullReadAt = Date() }
+        let cache = HealthSleepCache(nights: built, readThrough: today, fullReadAt: fullReadAt ?? Date())
+        Task.detached(priority: .utility) {
+            var trimmed = cache
+            for i in trimmed.nights.indices { trimmed.nights[i].segments = [] }
+            SleepCache.save(trimmed, as: SleepCache.health)
+        }
     }
 
     /// Every sleep sample since `from`, as stages.

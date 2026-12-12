@@ -9,7 +9,8 @@ import DeetsCore
 ///
 /// Signing in goes through Deets' small helper (`server/oura`), which holds the app's Oura secret.
 /// The access it hands back is kept in this iPhone's Keychain (not synced). Sleep data comes from
-/// Oura's API straight to the phone and, like Apple Health data, is only kept in memory.
+/// Oura's API straight to the phone, and a copy stays on this iPhone (see `SleepCache`) so Sleep
+/// opens straight away; disconnecting deletes it.
 @MainActor
 final class OuraLink: ObservableObject {
     static let shared = OuraLink()
@@ -35,13 +36,14 @@ final class OuraLink: ObservableObject {
 
     private var tokens: Tokens?
     private var loadedHistory = false
-    /// What Oura sent, kept (in memory) so each new batch adds to the nights rather than replacing them.
+    /// What Oura sent, kept so each new batch adds to the nights rather than replacing them.
     private var sleepDocs: [String: OuraSleep] = [:]
     private var dailyDocs: [String: OuraDailySleep] = [:]
     private var lastLoad: Date?
     private var running: Task<Void, Never>?
     /// The sign-in renewal under way: Oura's refresh tokens work once, so requests share one renewal.
     private var renewing: Task<Tokens, Error>?
+    private var restoring: Task<Void, Never>?
 
     private init() {
         if AppClock.isDemo {
@@ -51,6 +53,7 @@ final class OuraLink: ObservableObject {
         } else {
             tokens = Tokens.saved
             isConnected = tokens != nil
+            if tokens == nil { SleepCache.delete(SleepCache.oura) }
         }
     }
 
@@ -101,6 +104,7 @@ final class OuraLink: ObservableObject {
         loadedHistory = false
         lastLoad = nil
         problem = nil
+        SleepCache.delete(SleepCache.oura)
     }
 
     // MARK: Sleep
@@ -110,6 +114,7 @@ final class OuraLink: ObservableObject {
     /// that, only the last few weeks, at most every ten minutes, and one load at a time.
     func load(force: Bool = false) async {
         guard !AppClock.isDemo, isConnected else { return }
+        await restore()
         if let running {
             await running.value
             return
@@ -133,6 +138,7 @@ final class OuraLink: ObservableObject {
                 try await fetch(sleepFrom: Day(year: today.year, month: 1, day: 1),
                                 dailyFrom: Day(year: firstYear, month: 1, day: 1), through: tomorrow)
                 fetchedOnce = true
+                saveCache()
                 let years = Array(firstYear..<today.year)
                 let older = await withTaskGroup(of: [OuraSleep]?.self, returning: ([OuraSleep], Bool).self) { group in
                     for year in years {
@@ -155,6 +161,7 @@ final class OuraLink: ObservableObject {
             }
             lastLoad = Date()
             problem = nil
+            saveCache()
         } catch OuraError.signedOut {
             disconnect()
             problem = "Oura signed Deets out. Connect again to bring back your sleep score."
@@ -170,6 +177,28 @@ final class OuraLink: ObservableObject {
         let (s, d) = try await (sleep, daily)
         add(sleep: s, daily: d)
         await rebuild()
+    }
+
+    /// What Oura sent last time, from the copy on this iPhone, shown at once while new nights come.
+    private func restore() async {
+        if restoring == nil { restoring = Task { await self.readCache() } }
+        await restoring?.value
+    }
+
+    private func readCache() async {
+        let cache = await Task.detached(priority: .userInitiated) {
+            SleepCache.load(OuraSleepCache.self, from: SleepCache.oura)
+        }.value
+        guard let cache, isConnected, sleepDocs.isEmpty, dailyDocs.isEmpty else { return }
+        add(sleep: cache.sleep, daily: cache.daily)
+        loadedHistory = cache.hasHistory
+        await rebuild()
+        fetchedOnce = true
+    }
+
+    private func saveCache() {
+        let cache = OuraSleepCache(sleep: Array(sleepDocs.values), daily: Array(dailyDocs.values), hasHistory: loadedHistory)
+        Task.detached(priority: .utility) { SleepCache.save(cache, as: SleepCache.oura) }
     }
 
     private func add(sleep: [OuraSleep], daily: [OuraDailySleep]) {
