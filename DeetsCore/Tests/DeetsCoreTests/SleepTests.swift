@@ -160,6 +160,17 @@ final class SleepTests: XCTestCase {
         XCTAssertEqual(OuraAPI.date("2026-03-03T23:05:00+01:00"), t(0, 22, 5))
         XCTAssertEqual(OuraAPI.date("2026-03-03T23:05:00.123456Z"), t(0, 23, 5))
         XCTAssertNil(OuraAPI.date("yesterday"))
+        // The same as a date formatter, across years, offsets and leap days.
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        for text in ["2021-01-01T00:00:00Z", "2024-02-29T23:59:59+05:30", "2026-12-08T23:11:30-08:00",
+                     "2023-03-12T02:30:00-07:00", "1999-12-31T23:59:59+14:00", "2026-07-04T12:00:00+00:00"] {
+            XCTAssertEqual(OuraAPI.date(text), f.date(from: text), text)
+        }
+        XCTAssertEqual(OuraAPI.date("2026-12-08T23:11:30.5-0800"), f.date(from: "2026-12-08T23:11:30-08:00"))
+        XCTAssertNil(OuraAPI.date("2026-12-08T23:11:30"))          // no zone
+        XCTAssertNil(OuraAPI.date("2026-13-08T23:11:30Z"))         // no 13th month
+        XCTAssertNil(OuraAPI.date("2026-12-08T23:11:30+01:00x"))
     }
 
     func testLowestHeartRateFromHourlyLows() {

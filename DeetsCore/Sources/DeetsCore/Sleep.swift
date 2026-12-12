@@ -388,17 +388,54 @@ public struct OuraPage<Item: Codable & Sendable>: Codable, Sendable {
 }
 
 public enum OuraAPI {
-    /// "2026-12-08T23:11:30.000+01:00" (fractional seconds or not).
+    /// "2026-12-08T23:11:30.000+01:00" (fractional seconds or not; "Z" or an offset), to the whole
+    /// second. Read by hand rather than with a date formatter: five years of nights is thousands of
+    /// dates, and making formatters for them took seconds.
     public static func date(_ text: String) -> Date? {
-        var s = text
-        if let t = s.firstIndex(of: "T"), let dot = s[t...].firstIndex(of: ".") {
-            var end = s.index(after: dot)
-            while end < s.endIndex, s[end].isNumber { end = s.index(after: end) }
-            s.removeSubrange(dot..<end)
+        let u = Array(text.utf8)
+        func number(_ at: Int, _ count: Int) -> Int? {
+            guard at >= 0, at + count <= u.count else { return nil }
+            var v = 0
+            for i in at..<(at + count) {
+                let d = Int(u[i]) - 48
+                guard (0...9).contains(d) else { return nil }
+                v = v * 10 + d
+            }
+            return v
         }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: s)
+        guard u.count >= 20, u[4] == 45, u[7] == 45, u[10] == 84, u[13] == 58, u[16] == 58,
+              let year = number(0, 4), let month = number(5, 2), let day = number(8, 2),
+              let hour = number(11, 2), let minute = number(14, 2), let second = number(17, 2),
+              (1...12).contains(month), (1...31).contains(day), hour < 24, minute < 60, second < 61
+        else { return nil }
+        var i = 19
+        if u[i] == 46 {                                     // "." and the fraction, dropped
+            i += 1
+            while i < u.count, (48...57).contains(u[i]) { i += 1 }
+        }
+        guard i < u.count else { return nil }
+        var offset = 0
+        if u[i] == 90 {                                     // "Z"
+            i += 1
+        } else if u[i] == 43 || u[i] == 45 {                // "+01:00", "-0800"
+            guard let h = number(i + 1, 2) else { return nil }
+            var j = i + 3
+            if j < u.count, u[j] == 58 { j += 1 }
+            guard let m = number(j, 2) else { return nil }
+            offset = (u[i] == 45 ? -1 : 1) * (h * 3600 + m * 60)
+            i = j + 2
+        } else {
+            return nil
+        }
+        guard i == u.count else { return nil }
+        // Days since 1970 for a calendar date (Howard Hinnant's days_from_civil).
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yearOfEra = y - era * 400
+        let dayOfYear = (153 * ((month + 9) % 12) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        let days = era * 146_097 + dayOfEra - 719_468
+        return Date(timeIntervalSince1970: Double(days * 86_400 + hour * 3600 + minute * 60 + second - offset))
     }
 
     /// Oura's five-minute stages ("1" deep, "2" light, "3" REM, "4" awake) as segments from `start`.
