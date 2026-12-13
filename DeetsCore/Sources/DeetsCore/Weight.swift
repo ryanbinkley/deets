@@ -297,7 +297,7 @@ public struct WeightScale: Equatable, Sendable {
             ticks = []
             var v = (lo / step).rounded(.up) * step
             while v < hi - 1e-9 {
-                if v > lo + 1e-9, goal.map({ abs($0 - v) > (hi - lo) * 0.07 }) ?? true { ticks.append(v) }
+                if v > lo + 1e-9, goal.map({ abs($0 - v) > (hi - lo) * 0.1 }) ?? true { ticks.append(v) }
                 v += step
             }
             if ticks.count <= 3 { break }

@@ -139,7 +139,7 @@ final class WeightTests: XCTestCase {
         XCTAssertFalse(s.ticks.isEmpty)
         for t in s.ticks {
             XCTAssertEqual(t, t.rounded())
-            XCTAssertGreaterThan(abs(t - 178), (s.high - s.low) * 0.07)
+            XCTAssertGreaterThan(abs(t - 178), (s.high - s.low) * 0.1)
         }
         XCTAssertEqual(s.fraction(s.low), 0)
         XCTAssertEqual(s.fraction(s.high), 1)

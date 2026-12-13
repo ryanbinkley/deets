@@ -148,6 +148,12 @@ private func planSummary(_ plan: WeightPlan, unit: WeightUnit) -> String {
     return "Plan: \(weight)" + (plan.bodyFat.map { " · body fat \(percent($0)) or lower" } ?? "")
 }
 
+/// "−0.8 pts", "+0.3 pts", or "0.0 pts" when it rounds to nothing.
+private func points(_ change: Double) -> String {
+    let shown = String(format: "%.1f", abs(change))
+    return shown == "0.0" ? "0.0 pts" : "\(change < 0 ? "−" : "+")\(shown) pts"
+}
+
 /// Whether a change is the way the plan wants: down when losing, up when gaining.
 private func isGood(_ change: Double, plan: WeightPlan?) -> Bool {
     guard let plan else { return false }
@@ -589,7 +595,7 @@ private struct WeightTrendPage: View {
                                 minSpan: isWeight ? (unit == .lb ? 8 : 4) : 4)
         let change = self.change(measure, range: range, span: span)
         let changeText: String? = change.map { c in
-            isWeight ? unit.change(c) : "\(c < 0 ? "−" : c > 0 ? "+" : "")\(String(format: "%.1f", abs(c))) pts"
+            isWeight ? unit.change(c) : points(c)
         }
         let good = change.map { c in isWeight ? isGood(c, plan: plan) : (plan?.bodyFat != nil && c < 0) } ?? false
 
