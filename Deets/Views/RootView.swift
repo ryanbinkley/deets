@@ -7,15 +7,16 @@ enum AppTab: String, CaseIterable {
     case today = "Today", history = "History", trends = "Trends"
 }
 
-/// The sections along the bottom, each with its own color. More to come (workouts, weight).
+/// The sections along the bottom, each with its own color. More to come (workouts).
 enum AppSection: String, CaseIterable {
-    case drinks = "Drinks", meditate = "Meditate", sleep = "Sleep"
+    case drinks = "Drinks", meditate = "Meditate", sleep = "Sleep", weight = "Weight"
 
     var color: Color {
         switch self {
         case .drinks: return Theme.accent
         case .meditate: return Theme.meditate
         case .sleep: return Theme.sleep
+        case .weight: return Theme.weight
         }
     }
 }
@@ -39,6 +40,7 @@ struct RootView: View {
     @AppStorage("onboarded") private var onboarded = false
     @AppStorage("showMeditation") private var showMeditation = true
     @AppStorage("showSleep") private var showSleep = true
+    @AppStorage("showWeight") private var showWeight = true
 
     @State private var section: AppSection = .drinks
     @State private var tab: AppTab = .today
@@ -56,7 +58,9 @@ struct RootView: View {
     @State private var lastEntry: Entry?
 
     private var sections: [AppSection] {
-        AppSection.allCases.filter { ($0 != .meditate || showMeditation) && ($0 != .sleep || showSleep) }
+        AppSection.allCases.filter {
+            ($0 != .meditate || showMeditation) && ($0 != .sleep || showSleep) && ($0 != .weight || showWeight)
+        }
     }
 
     var body: some View {
@@ -66,6 +70,7 @@ struct RootView: View {
                 case .drinks: drinks
                 case .meditate: MeditationView()
                 case .sleep: SleepView()
+                case .weight: WeightView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,6 +85,9 @@ struct RootView: View {
         }
         .onChange(of: showSleep) { _, on in
             if !on && section == .sleep { section = .drinks }
+        }
+        .onChange(of: showWeight) { _, on in
+            if !on && section == .weight { section = .drinks }
         }
         .overlay(alignment: .bottom) {
             if let toast {
@@ -111,8 +119,9 @@ struct RootView: View {
             if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
-            // Start reading sleep now, so it's there when Sleep is opened.
+            // Start reading sleep and weight now, so they're there when their sections are opened.
             if showSleep { Task { await SleepData.refresh() } }
+            if showWeight { Task { await WeightHealth.shared.refresh() } }
             // Shared first launches that couldn't be sent yet (testing builds only).
             Task { await TesterUploads.shared.flush() }
         }
@@ -128,6 +137,7 @@ struct RootView: View {
             if phase == .active {
                 refreshSystemHooks()
                 if showSleep { Task { await SleepData.refresh() } }
+                if showWeight { Task { await WeightHealth.shared.refresh() } }
             }
         }
     }

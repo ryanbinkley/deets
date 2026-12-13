@@ -111,6 +111,37 @@ extension DemoData {
     }
 }
 
+extension DemoData {
+    /// Made-up Withings weigh-ins, as Apple Health would have them: almost three years of most
+    /// weekday mornings and fewer weekends, drifting down with a bump each holiday season and
+    /// faster for the last ten weeks; body fat follows. Today has one.
+    static func weighIns(today: Day) -> [WeighIn] {
+        var rng = SplitMix64(seed: 913)
+        func gauss() -> Double {
+            var s = 0.0
+            for _ in 0..<6 { s += rng.next() }
+            return s - 3
+        }
+        let count = 1015, lb = WeightUnit.kgPerPound
+        var out: [WeighIn] = []
+        for back in stride(from: count, through: 0, by: -1) {
+            let day = today.adding(days: -back)
+            let weekend = day.weekday == 1 || day.weekday == 7
+            let weighed = back == 0 || rng.next() < (weekend ? 0.45 : 0.82)
+            let g1 = gauss(), g2 = gauss()
+            guard weighed else { continue }
+            let fromNewYear = Double(min(abs(day.dayOfYear - 4), Day.daysInYear(day.year) - day.dayOfYear + 4))
+            let bump = 1.8 * exp(-(fromNewYear * fromNewYear) / (2 * 16 * 16))
+            let weeksOnPlan = max(0, Double(73 - back) / 7)
+            let t = 1 - Double(back) / Double(count)
+            let pounds = 193.2 - 6.2 * t - 0.36 * weeksOnPlan + bump + g1
+            let fat = 26.6 - 3.9 * t - 0.07 * weeksOnPlan + bump * 0.25 + g2 * 0.5
+            out.append(WeighIn(day: day, kg: (pounds * 10).rounded() / 10 * lb, bodyFat: (fat * 10).rounded() / 10))
+        }
+        return out
+    }
+}
+
 /// Small deterministic random generator so demo data is the same every run.
 struct SplitMix64 {
     private var state: UInt64

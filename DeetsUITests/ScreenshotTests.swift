@@ -126,6 +126,29 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["All Time"].tap()
         sleep(1)
         snap("53-sleep-all-time")
+
+        // Weight, from (made-up) Withings weigh-ins in Apple Health: the plan first, then the year of
+        // weigh-ins against it and the weekly trend.
+        app.buttons["Weight"].tap()
+        XCTAssertTrue(app.buttons["Trend"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("60-weight-no-plan")
+        let weightPlan = app.buttons["WeightPlanLink"]
+        if weightPlan.waitForExistence(timeout: 3) {
+            weightPlan.tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("61-weight-plan")
+            app.buttons["Save"].tap()
+            sleep(1)
+        }
+        snap("62-weight-weigh-ins")
+        app.buttons["Trend"].tap()
+        sleep(1)
+        snap("63-weight-trend")
+        app.buttons["Year"].tap()
+        sleep(1)
+        snap("64-weight-trend-year")
     }
 
     /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.

@@ -27,9 +27,15 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   the Oura account; see `docs/OURA_SETUP.md`. Read only. A copy stays on the iPhone so Sleep opens at
   once and only new nights are fetched: locked while the phone is locked, left out of iCloud backups,
   and the Oura part deleted when Oura is disconnected.
+- **Weight**: weight and body fat from Apple Health (Withings Health Mate, or any scale, writes
+  there). **Weigh-ins** is a year of marigold dots, one per weigh-in, that shrink as you near your
+  goal, with each month's average; **Trend** is weekly averages of weight and body fat over the plan,
+  a year or all time. An optional plan: a goal weight by a date (a straight line from where you were)
+  or to stay at or under, and body fat to stay at or under. Read only; a copy stays on the iPhone
+  like Sleep's. A note shows when nothing new has come from Health for a few days.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
-  violet `#8A4DFF`, sleep cobalt `#2F6BFF`, and for later workouts green `#0FA855` (`#1FD173` dark)
-  and weight marigold `#F0A000` (`#FFB627` dark).
+  violet `#8A4DFF`, sleep cobalt `#2F6BFF`, weight marigold `#F0A000` (`#FFB627` dark), and for
+  later workouts green `#0FA855` (`#1FD173` dark).
 - **Settings**: make a new plan, the year's plan, units, DrinkControl import, CSV export.
 - Data stays on the phone and syncs through your own iCloud (SwiftData + CloudKit). No account. The
   only server is the optional Oura sign-in helper (`server/oura`), which handles sign-in and sees no data.
@@ -60,6 +66,10 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
 - **Sleep nights** run noon to noon and are named for the evening they start (to bed at 1 am is still
   the night before). Each night keeps its main sleep from one source, the one with the most sleep, so
   a nap or a second device never adds up. Where the Oura account has the night, its numbers win.
+- **Weigh-ins**: a day's weigh-in is its first weight (mornings are steadiest), with the body fat
+  reading nearest it that day. Weeks run Monday to Sunday. "Under the plan's pace" compares the
+  latest weigh-in with where the plan's line is that day; a year's change is its last week's average
+  against its first.
 - **Step plans wait for you**: a week that goes over holds the plan where it is for another week.
 - **Year to date** counts finished days, plus today once something is logged today.
 - **Projection** = year to date + the last 13 weeks' daily average × the days left.
