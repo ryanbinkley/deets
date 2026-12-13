@@ -3,7 +3,7 @@ import SwiftData
 import DeetsCore
 
 /// Log a drink: pick the day, then tap one of The Usual, or build something else. Or mark the day
-/// a sober day.
+/// a dry day.
 struct LogView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -21,8 +21,8 @@ struct LogView: View {
     @State private var toast: String?
     /// What Undo takes back.
     @State private var lastChange: LastChange?
-    /// When Sober day was last tapped: a second tap straight away is a slip, not a change of mind.
-    @State private var lastSoberTap: Date?
+    /// When Dry day was last tapped: a second tap straight away is a slip, not a change of mind.
+    @State private var lastDryDayTap: Date?
     @State private var logs = 0
     @State private var editingUsual: UsualEdit?
     /// The drink just added and when: a second tap on it straight away is a slip, not a second drink.
@@ -31,10 +31,10 @@ struct LogView: View {
     @State private var justAdded = false
 
     private enum LastChange {
-        /// A drink added, and the day whose sober mark it took off, if any.
+        /// A drink added, and the day whose dry-day mark it took off, if any.
         case drink(Entry, unmarked: Day?)
-        /// A day marked sober (true) or its mark taken off (false).
-        case sober(Day, marked: Bool)
+        /// A day marked dry (true) or its mark taken off (false).
+        case dryDay(Day, marked: Bool)
     }
 
     init(initialDay: Day = AppClock.today) {
@@ -58,7 +58,7 @@ struct LogView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     dayRow(today: today).padding(.top, 18)
-                    soberRow(today: today).padding(.top, 20)
+                    dryDayRow(today: today).padding(.top, 20)
 
                     SectionLabel("The Usual").padding(.top, 32)
                     VStack(spacing: 0) {
@@ -192,12 +192,12 @@ struct LogView: View {
         }
     }
 
-    /// "Sober day" for the chosen day: tap to mark it, tap again to take the mark off. A day with
+    /// "Dry day" for the chosen day: tap to mark it, tap again to take the mark off. A day with
     /// drinks logged can't be marked.
-    private func soberRow(today: Day) -> some View {
+    private func dryDayRow(today: Day) -> some View {
         let logged = entries.filter { $0.dayKey == when.key }.reduce(0.0) { $0 + $1.standardDrinks }
         let hasDrinks = logged > 0
-        let marked = !hasDrinks && SoberDays.isMarked(when, in: checks)
+        let marked = !hasDrinks && DryDayMarks.isMarked(when, in: checks)
         let on = onDay(when, today: today)
         let note: String
         if hasDrinks {
@@ -209,23 +209,23 @@ struct LogView: View {
         }
         return VStack(spacing: 0) {
             Hairline()
-            Button { toggleSober(marked: marked) } label: {
+            Button { toggleDryDay(marked: marked) } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Sober day")
+                        Text("Dry day")
                             .font(.system(size: 18, weight: .light))
                             .foregroundStyle(hasDrinks ? Theme.muted : Theme.ink)
                         Text(note).font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
                     }
                     Spacer()
-                    SoberCheck(on: marked, dimmed: hasDrinks)
+                    DryCheck(on: marked, dimmed: hasDrinks)
                 }
                 .frame(minHeight: 58)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(hasDrinks)
-            .accessibilityLabel("Sober day")
+            .accessibilityLabel("Dry day")
             .accessibilityValue(note)
             .accessibilityAddTraits(marked ? .isSelected : [])
             Hairline()
@@ -323,28 +323,28 @@ struct LogView: View {
         let entry = Entry(day: when, recipe: recipe, count: count)
         context.insert(entry)
         try? context.save()
-        // A drink on a day marked sober takes the mark off (Undo puts it back).
-        let unmarked: Day? = SoberDays.isMarked(when, in: checks) ? when : nil
-        if let unmarked { SoberDays.unmark(unmarked, existing: checks, context: context) }
+        // A drink on a day marked dry takes the mark off (Undo puts it back).
+        let unmarked: Day? = DryDayMarks.isMarked(when, in: checks) ? when : nil
+        if let unmarked { DryDayMarks.unmark(unmarked, existing: checks, context: context) }
         lastChange = .drink(entry, unmarked: unmarked)
         toast = "\(recipe.name) · \(Format.amount(entry.standardDrinks)) added to \(dayWord(when, today: AppClock.today))"
         logs += 1
     }
 
-    private func toggleSober(marked: Bool) {
+    private func toggleDryDay(marked: Bool) {
         let now = Date()
-        if let last = lastSoberTap, now.timeIntervalSince(last) < 1 { return }
-        lastSoberTap = now
+        if let last = lastDryDayTap, now.timeIntervalSince(last) < 1 { return }
+        lastDryDayTap = now
         let word = dayWord(when, today: AppClock.today)
         if marked {
-            SoberDays.unmark(when, existing: checks, context: context)
-            toast = "Sober day taken off \(word)"
+            DryDayMarks.unmark(when, existing: checks, context: context)
+            toast = "Dry day taken off \(word)"
         } else {
-            SoberDays.mark(when, existing: checks, context: context)
+            DryDayMarks.mark(when, existing: checks, context: context)
             let title = word.prefix(1).uppercased() + String(word.dropFirst())
-            toast = "\(title) marked as a sober day"
+            toast = "\(title) marked as a dry day"
         }
-        lastChange = .sober(when, marked: !marked)
+        lastChange = .dryDay(when, marked: !marked)
         lastAdd = nil
         justAdded = false
         logs += 1
@@ -356,12 +356,12 @@ struct LogView: View {
             case .drink(let entry, let unmarked):
                 context.delete(entry)
                 try? context.save()
-                if let unmarked { SoberDays.mark(unmarked, existing: checks, context: context) }
-            case .sober(let day, let marked):
+                if let unmarked { DryDayMarks.mark(unmarked, existing: checks, context: context) }
+            case .dryDay(let day, let marked):
                 if marked {
-                    SoberDays.unmark(day, existing: checks, context: context)
+                    DryDayMarks.unmark(day, existing: checks, context: context)
                 } else {
-                    SoberDays.mark(day, existing: checks, context: context)
+                    DryDayMarks.mark(day, existing: checks, context: context)
                 }
             }
         }
@@ -372,8 +372,8 @@ struct LogView: View {
     }
 }
 
-/// A round check for Sober day: filled once the day is marked, faint when it can't be.
-private struct SoberCheck: View {
+/// A round check for Dry day: filled once the day is marked, faint when it can't be.
+private struct DryCheck: View {
     var size: CGFloat = 32
     let on: Bool
     let dimmed: Bool

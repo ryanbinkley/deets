@@ -61,7 +61,7 @@ struct CheckInView: View {
                             .foregroundStyle(Theme.ink)
                         Spacer()
                         Text(totals[day] > 0 ? Format.amount(totals[day])
-                             : SoberDays.isMarked(day, in: checks) ? "Sober day" : "Dry")
+                             : DryDayMarks.isMarked(day, in: checks) ? "Dry ✓" : "Dry")
                             .font(.system(size: 15, weight: .light))
                             .foregroundStyle(totals[day] > 0 ? Theme.ink : Theme.muted)
                             .padding(.trailing, 14)

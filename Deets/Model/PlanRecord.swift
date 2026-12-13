@@ -106,13 +106,13 @@ enum PlanRecordStore {
     }
 }
 
-/// Days marked sober from Log a drink. Days with nothing logged count as dry either way; the mark
-/// says they checked, and it shows on Today, in History and in check-ins.
+/// Days marked dry from Log a drink. Days with nothing logged count as dry either way; the mark
+/// says they checked, and it shows on Today ("· Dry day"), in History and in check-ins ("Dry ✓").
 ///
-/// A mark is a `RuleCheck` (rule `SoberDays.rule`, answer 2), so it syncs through iCloud without a
+/// A mark is a `RuleCheck` (rule `DryDayMarks.rule`, answer 2), so it syncs through iCloud without a
 /// new record type. No habit rule can have that text, and habit counts only look at their own rule.
-enum SoberDays {
-    static let rule = "deets.sober-day"
+enum DryDayMarks {
+    static let rule = "deets.dry-day"
 
     static func isMarked(_ day: Day, in checks: [RuleCheck]) -> Bool {
         checks.contains { $0.dayKey == day.key && $0.rule == rule && $0.answer > 0 }

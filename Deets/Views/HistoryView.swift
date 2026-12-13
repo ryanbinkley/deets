@@ -61,7 +61,7 @@ struct HistoryView: View {
             .layoutPriority(1)
 
             DayDetail(day: day, entries: entries.filter { $0.dayKey == day.key }, total: totals[day],
-                      sober: SoberDays.isMarked(day, in: checks),
+                      markedDry: DryDayMarks.isMarked(day, in: checks),
                       onAdd: { onLog(day) }, onEdit: { editing = $0 }, onDelete: delete)
                 .padding(.top, 20)
                 .frame(minHeight: DayDetail.minHeight + 20, maxHeight: .infinity, alignment: .top)
@@ -174,8 +174,8 @@ private struct DayDetail: View {
     let day: Day
     let entries: [Entry]
     let total: Double
-    /// Marked a sober day from Log a drink.
-    let sober: Bool
+    /// Marked a dry day from Log a drink (shown as "Dry ✓").
+    let markedDry: Bool
     let onAdd: () -> Void
     let onEdit: (Entry) -> Void
     let onDelete: (Entry) -> Void
@@ -188,7 +188,7 @@ private struct DayDetail: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(day.longTitle).font(.system(size: 17))
                 Spacer()
-                Text(total > 0 ? Format.amount(total) : sober ? "Sober day" : "Dry").font(.system(size: 17, weight: .light))
+                Text(total > 0 ? Format.amount(total) : markedDry ? "Dry ✓" : "Dry").font(.system(size: 17, weight: .light))
             }
             .foregroundStyle(Theme.ink)
             Hairline().padding(.top, 10)

@@ -12,7 +12,7 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   your rules, and what you said you want. Without one, the last 7 days, last 30 days and year to date.
 - **Log a drink**: The Usual (your three most-logged drinks, one tap each) or any beer, wine,
   cocktail or shot with its own size and strength, for today, the last two days, or any earlier day.
-  **Sober day** marks the chosen day as one without drinks; it shows on Today, in History and in
+  **Dry day** marks the chosen day as one without drinks; it shows on Today, in History and in
   check-ins.
 - **History** and **Trends**: every day, and the year against the plan with a projection. Today,
   History and Trends are named along the top of **Drinks**; swipe or tap between them.
@@ -77,5 +77,6 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
 - **Projection** = year to date + the last 13 weeks' daily average × the days left.
 - Dot sizes are relative to your own range: smallest drinking day → smallest dot,
   ~95th-percentile day → largest. Area, not width, grows with the amount.
-- Days with nothing logged are dry. A sober day is a dry day you've marked; logging a drink on it
-  takes the mark off. Marks are stored as check-in answers, so they sync without a schema change.
+- Days with nothing logged are dry. Marking one with **Dry day** shows it as checked (Dry ✓);
+  logging a drink on it takes the mark off. Marks are stored as check-in answers, so they sync
+  without a schema change.
