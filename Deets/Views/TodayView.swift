@@ -20,8 +20,10 @@ struct TodayView: View {
         let s = PlanSummary(totals: totals, annualPlan: plan, today: today)
         let scale = DotScale(values: totals.values(inYear: today.year))
 
+        let sober = totals[today] == 0 && SoberDays.isMarked(today, in: checks)
+
         VStack(alignment: .leading, spacing: 0) {
-            Text(today.longTitle)
+            Text(sober ? "\(today.longTitle) · Sober day" : today.longTitle)
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
 

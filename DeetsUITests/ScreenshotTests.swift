@@ -20,6 +20,18 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         snap("02-log")
 
+        // Mark today a sober day, and see it on Today.
+        app.buttons["Sober day"].tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+        snap("02a-sober-day")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("02b-today-sober")
+        app.buttons["Log a drink"].tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        sleep(1)
+
         // Log one of The Usual and check the confirmation appears.
         let usual = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add '")).firstMatch
         XCTAssertTrue(usual.waitForExistence(timeout: 5))

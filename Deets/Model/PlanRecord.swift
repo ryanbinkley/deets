@@ -105,3 +105,30 @@ enum PlanRecordStore {
         return (score / 2, mine.count)
     }
 }
+
+/// Days marked sober from Log a drink. Days with nothing logged count as dry either way; the mark
+/// says they checked, and it shows on Today, in History and in check-ins.
+///
+/// A mark is a `RuleCheck` (rule `SoberDays.rule`, answer 2), so it syncs through iCloud without a
+/// new record type. No habit rule can have that text, and habit counts only look at their own rule.
+enum SoberDays {
+    static let rule = "deets.sober-day"
+
+    static func isMarked(_ day: Day, in checks: [RuleCheck]) -> Bool {
+        checks.contains { $0.dayKey == day.key && $0.rule == rule && $0.answer > 0 }
+    }
+
+    @MainActor
+    static func mark(_ day: Day, existing: [RuleCheck], context: ModelContext) {
+        PlanRecordStore.record(2, rule: rule, day: day, existing: existing, context: context)
+    }
+
+    /// Takes every mark off the day (two devices can each have marked it).
+    @MainActor
+    static func unmark(_ day: Day, existing: [RuleCheck], context: ModelContext) {
+        let marks = existing.filter { $0.dayKey == day.key && $0.rule == rule }
+        guard !marks.isEmpty else { return }
+        for m in marks { context.delete(m) }
+        try? context.save()
+    }
+}
