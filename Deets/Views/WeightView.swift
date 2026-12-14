@@ -7,15 +7,21 @@ enum WeightPage: String, CaseIterable {
 }
 
 /// Weight and body fat from Apple Health (Withings Health Mate writes there): a year of weigh-ins,
-/// a dot a day that shrinks as you near your goal, and the weekly trend against the plan.
+/// a dot a day that grows with your weight across your usual range, and the trend against the plan.
+/// Pull either page down to read Apple Health again.
 struct WeightView: View {
     @ObservedObject private var health = WeightHealth.shared
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("weightPlan") private var planJSON = ""
+    /// Where the dots on Weigh-ins start and stop growing, in kilograms; 0 until set (then the
+    /// usual range from the weigh-ins is used).
+    @AppStorage("weightDotLow") private var dotLow = 0.0
+    @AppStorage("weightDotHigh") private var dotHigh = 0.0
 
     @State private var page: WeightPage = .weighIns
     @State private var year = AppClock.today.year
     @State private var editingPlan = false
+    @State private var editingDots = false
 
     private var plan: WeightPlan? {
         guard !planJSON.isEmpty, let data = planJSON.data(using: .utf8) else { return nil }
@@ -26,6 +32,9 @@ struct WeightView: View {
         let today = AppClock.today
         let log = WeightLog(weighIns: health.weighIns)
         let plan = self.plan
+        let usual = WeightDots.usualRange(log.between(today.adding(days: -364), today).map(\.kg), unit: health.unit)
+            ?? WeightDots.usualRange(log.weighIns.map(\.kg), unit: health.unit)
+        let dots: (low: Double, high: Double)? = dotLow > 0 && dotHigh > dotLow ? (low: dotLow, high: dotHigh) : usual
 
         VStack(spacing: 0) {
             header(log, today: today)
@@ -53,12 +62,16 @@ struct WeightView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     TabView(selection: $page) {
-                        WeighInsPage(log: log, plan: plan, unit: health.unit, year: year, today: today,
-                                     onPlan: { editingPlan = true })
-                            .tag(WeightPage.weighIns)
-                        WeightTrendPage(log: log, plan: plan, unit: health.unit, today: today,
-                                        onPlan: { editingPlan = true })
-                            .tag(WeightPage.trend)
+                        PullToRead {
+                            WeighInsPage(log: log, plan: plan, unit: health.unit, year: year, today: today, dots: dots,
+                                         onPlan: { editingPlan = true }, onDots: { editingDots = true })
+                        }
+                        .tag(WeightPage.weighIns)
+                        PullToRead {
+                            WeightTrendPage(log: log, plan: plan, unit: health.unit, today: today,
+                                            onPlan: { editingPlan = true })
+                        }
+                        .tag(WeightPage.trend)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                 }
@@ -72,6 +85,15 @@ struct WeightView: View {
             if let start = plan ?? WeightPlan.suggested(log: log, unit: health.unit, today: today) {
                 WeightPlanView(start: start, isNew: plan == nil, log: log, unit: health.unit, today: today,
                                onSave: save, onRemove: { planJSON = "" })
+            }
+        }
+        .sheet(isPresented: $editingDots) {
+            if let dots {
+                WeightDotsView(low: dots.low, high: dots.high, usual: usual, unit: health.unit) { low, high in
+                    dotLow = low
+                    dotHigh = high
+                }
+                .presentationDetents([.medium, .large])
             }
         }
     }
@@ -247,7 +269,10 @@ private struct WeighInsPage: View {
     let unit: WeightUnit
     let year: Int
     let today: Day
+    /// The weights where dots start and stop growing (kg).
+    let dots: (low: Double, high: Double)?
     let onPlan: () -> Void
+    let onDots: () -> Void
 
     @State private var picked: Day?
 
@@ -256,9 +281,10 @@ private struct WeighInsPage: View {
         let jan1 = Day(year: year, month: 1, day: 1)
         let inYear = log.between(jan1, yearEnd)
         let latest = inYear.last
-        // Dots are sized against the goal; without a plan, against the year's lightest day.
-        let sizeGoal = plan?.goal ?? (inYear.map(\.kg).min() ?? 0)
         let shown = picked ?? latest?.day ?? yearEnd
+        let legend = dots.map {
+            "Dots grow from \(unit.goal($0.low)) to \(unit.goal($0.high)) \(unit.rawValue); under \(unit.goal($0.low)) is a point."
+        } ?? "A dot for each weigh-in."
 
         VStack(alignment: .leading, spacing: 0) {
             headline(latest: latest, inYear: inYear, jan1: jan1, yearEnd: yearEnd)
@@ -269,7 +295,8 @@ private struct WeighInsPage: View {
 
             VStack(spacing: 0) {
                 ForEach(1...12, id: \.self) { month in
-                    WeighInMonthRow(year: year, month: month, log: log, unit: unit, goal: sizeGoal,
+                    WeighInMonthRow(year: year, month: month, log: log, unit: unit,
+                                    low: dots?.low ?? 0, high: dots?.high ?? 0,
                                     last: yearEnd, selected: picked ?? latest?.day)
                 }
             }
@@ -286,14 +313,23 @@ private struct WeighInsPage: View {
             .padding(.top, 6)
             .layoutPriority(1)
 
-            Text(plan.map { "A dot for each weigh-in. They shrink as you near \(unit.goal($0.goal)) \(unit.rawValue)." }
-                 ?? "A dot for each weigh-in; smaller ones are lighter days.")
+            Button(action: onDots) {
+                HStack(spacing: 0) {
+                    Text(legend).foregroundStyle(Theme.muted)
+                    Text(" Change").foregroundStyle(Theme.ink)
+                }
                 .font(.system(size: 11, weight: .light))
-                .foregroundStyle(Theme.muted)
-                .padding(.top, 6)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(minHeight: 28, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dot sizes: \(legend)")
+            .padding(.top, 2)
 
             WeighInDetail(log: log, plan: plan, unit: unit, day: shown, last: yearEnd)
-                .padding(.top, 14)
+                .padding(.top, 8)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
@@ -334,7 +370,7 @@ private struct WeighInsPage: View {
 
             // Health Mate doesn't always pass weigh-ins on straight away.
             if thisYear && latest.day.days(to: today) >= 3 {
-                weightNote("Nothing new from Apple Health since \(latest.day.shortTitle). If you’ve weighed in since, open Health Mate so it syncs.", size: 12)
+                weightNote("Nothing new from Apple Health since \(latest.day.shortTitle). If you’ve weighed in since, open Health Mate so it syncs, then pull down here.", size: 12)
                     .padding(.top, 4)
             }
         }
@@ -376,13 +412,15 @@ private struct WeighInsPage: View {
     }
 }
 
-/// One month: a marigold dot per weigh-in, smaller nearer the goal, and the month's average.
+/// One month: a marigold dot per weigh-in, bigger for heavier days, and the month's average.
 private struct WeighInMonthRow: View {
     let year: Int
     let month: Int
     let log: WeightLog
     let unit: WeightUnit
-    let goal: Double
+    /// The usual range (kg): the smallest dot at `low`, the largest at `high` and up, a point under `low`.
+    let low: Double
+    let high: Double
     let last: Day
     let selected: Day?
 
@@ -391,6 +429,13 @@ private struct WeighInMonthRow: View {
     static let labelWidth: CGFloat = 28
     static let averageWidth: CGFloat = 44
     private static let bleed: CGFloat = 10
+
+    /// A weigh-in's dot: its area grows with weight across the range; under the range, a point.
+    static func radius(_ kg: Double, low: Double, high: Double, biggest: CGFloat) -> CGFloat {
+        guard let size = WeightDots.size(kg, low: low, high: high) else { return 0.9 }
+        let smallest: CGFloat = 1.8
+        return (smallest * smallest + CGFloat(size) * (biggest * biggest - smallest * smallest)).squareRoot()
+    }
 
     var body: some View {
         let first = Day(year: year, month: month, day: 1)
@@ -414,7 +459,7 @@ private struct WeighInMonthRow: View {
                         return Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
                     }
                     func radius(_ kg: Double) -> CGFloat {
-                        0.6 + CGFloat(WeightDots.size(kg, goal: goal)) * (biggest - 0.6)
+                        Self.radius(kg, low: low, high: high, biggest: biggest)
                     }
                     var dots = Path()
                     for w in days { dots.addPath(circle(w.day.day, radius(w.kg))) }
@@ -496,8 +541,9 @@ private struct WeighInDetail: View {
 
 // MARK: - Trend
 
-/// Weekly averages of weight and body fat, against the plan's line, over the plan, a year or
-/// everything.
+/// Weight and body fat over a week, a month, a year, everything or the plan: each weigh-in on the
+/// shorter stretches and weekly averages on the longer ones, a straight trend line through them,
+/// and the plan's line dashed.
 private struct WeightTrendPage: View {
     let log: WeightLog
     let plan: WeightPlan?
@@ -505,24 +551,38 @@ private struct WeightTrendPage: View {
     let today: Day
     let onPlan: () -> Void
 
-    @State private var range: WeightRange?
-    @State private var picked: Int?
+    @AppStorage("weightTrendRange") private var rangeRaw = WeightRange.month.rawValue
+    /// The point picked on the charts (its day on the axis); nil shows the latest.
+    @State private var picked: Day?
+
+    /// A point on the charts: one weigh-in, or a week's average.
+    struct Point {
+        /// Where it sits on the axis (a week's sits mid-week, or today for this week).
+        let day: Day
+        let kg: Double
+        let bodyFat: Double?
+        let count: Int
+        /// The week it averages; nil for a single weigh-in.
+        let weekStart: Day?
+    }
 
     var body: some View {
         let ranges = WeightRange.allCases.filter { $0 != .plan || plan != nil }
-        let current = range.flatMap { ranges.contains($0) ? $0 : nil } ?? (plan != nil ? .plan : .year)
+        let current = WeightRange(rawValue: rangeRaw).flatMap { ranges.contains($0) ? $0 : nil } ?? .month
         let span = current.days(log: log, plan: plan, today: today)
-        let weeks = log.weeks(from: span.from, through: today)
-        let index = picked.flatMap { weeks.indices.contains($0) ? $0 : nil } ?? (weeks.isEmpty ? nil : weeks.count - 1)
+        let series = self.series(current, span: span)
+        let shown = picked.flatMap { d in series.first(where: { $0.day == d }) } ?? series.last
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 ForEach(ranges, id: \.self) { r in
-                    Button { range = r; picked = nil } label: {
+                    Button { rangeRaw = r.rawValue; picked = nil } label: {
                         Text(r.rawValue)
                             .font(.system(size: 13, weight: r == current ? .medium : .regular))
                             .foregroundStyle(r == current ? Theme.paper : Theme.ink)
-                            .padding(.horizontal, 14)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 11)
                             .frame(height: 32)
                             .background(Capsule().fill(r == current ? Theme.ink : Color.clear))
                             .overlay(Capsule().stroke(r == current ? Theme.ink : Theme.line, lineWidth: 1))
@@ -532,32 +592,35 @@ private struct WeightTrendPage: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(r == current ? .isSelected : [])
                 }
-                Spacer(minLength: 4)
-                if let index {
-                    let start = weeks[index].start
-                    Text(start == today.weekStart ? "This week" : "Week of \(start.shortTitle)")
+                Spacer(minLength: 0)
+            }
+
+            if let shown {
+                HStack(spacing: 8) {
+                    Text(caption(shown))
                         .font(.system(size: 13, weight: .light))
                         .foregroundStyle(picked == nil ? Theme.muted : Theme.ink)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
                     if picked != nil {
                         Button("Latest") { picked = nil }
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.weight)
-                            .frame(minHeight: 44)
                     }
                 }
-            }
+                .frame(minHeight: 30)
 
-            if let index {
-                block(.weight, weeks: weeks, index: index, span: span, range: current)
-                    .padding(.top, 8)
-                if weeks.contains(where: { $0.bodyFat != nil }) {
-                    block(.bodyFat, weeks: weeks, index: index, span: span, range: current)
+                block(.weight, series: series, shown: shown, span: span, range: current)
+                    .padding(.top, 2)
+                if series.contains(where: { $0.bodyFat != nil }) {
+                    block(.bodyFat, series: series, shown: shown, span: span, range: current)
                         .padding(.top, 16)
                 }
                 weightNote(key(range: current), size: 11).padding(.top, 10)
             } else {
-                weightNote("No weigh-ins in this stretch.", size: 13).padding(.top, 16)
+                weightNote(current == .week ? "No weigh-ins in the last 7 days." : "No weigh-ins in this stretch.", size: 13)
+                    .padding(.top, 16)
             }
             Spacer(minLength: 0)
         }
@@ -565,9 +628,35 @@ private struct WeightTrendPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// Each weigh-in for Week and Month; weekly averages for the longer stretches.
+    private func series(_ range: WeightRange, span: (from: Day, through: Day)) -> [Point] {
+        if range.isDaily {
+            return log.between(span.from, today).map {
+                Point(day: $0.day, kg: $0.kg, bodyFat: $0.bodyFat, count: 1, weekStart: nil)
+            }
+        }
+        return log.weeks(from: span.from, through: today).map {
+            Point(day: min($0.start.adding(days: 3), today), kg: $0.kg, bodyFat: $0.bodyFat, count: $0.count,
+                  weekStart: $0.start)
+        }
+    }
+
+    /// What the big numbers are: "Today’s weigh-in", or "Average for this week so far · 3 weigh-ins".
+    private func caption(_ p: Point) -> String {
+        guard let start = p.weekStart else {
+            if p.day == today { return "Today’s weigh-in" }
+            if p.day == today.adding(days: -1) { return "Yesterday’s weigh-in" }
+            return "Weigh-in on \(p.day.weekdayName), \(p.day.shortTitle)"
+        }
+        let count = "\(p.count) weigh-in\(p.count == 1 ? "" : "s")"
+        if start == today.weekStart { return "Average for this week so far · \(count)" }
+        return "Average for the week of \(start.shortTitle) · \(count)"
+    }
+
     private func key(range: WeightRange) -> String {
-        var parts = ["Line: weekly averages."]
-        if range == .plan { parts.append("Dots: each weigh-in.") }
+        var parts = [range.isDaily ? "Dots: each weigh-in." : "Line: weekly averages."]
+        if range == .plan { parts.append("Faint dots: each weigh-in.") }
+        parts.append("Straight line: the trend.")
         if let plan {
             let weight = plan.kind == .byDate ? "the plan’s pace to \(unit.goal(plan.goal)) \(unit.rawValue)"
                                               : "\(unit.goal(plan.goal)) \(unit.rawValue)"
@@ -577,27 +666,36 @@ private struct WeightTrendPage: View {
     }
 
     @ViewBuilder
-    private func block(_ measure: WeightMeasure, weeks: [WeightWeek], index: Int, span: (from: Day, through: Day),
+    private func block(_ measure: WeightMeasure, series: [Point], shown: Point, span: (from: Day, through: Day),
                        range: WeightRange) -> some View {
         let isWeight = measure == .weight
-        let rows = weeks.compactMap { w -> (Day, Double)? in
-            if isWeight { return (w.start.adding(days: 3), unit.value(w.kg)) }
-            return w.bodyFat.map { (w.start.adding(days: 3), $0) }
+        let rows = series.compactMap { p -> (Day, Double)? in
+            if isWeight { return (p.day, unit.value(p.kg)) }
+            return p.bodyFat.map { (p.day, $0) }
         }
-        let selectedValue: Double? = isWeight ? unit.value(weeks[index].kg) : weeks[index].bodyFat
-        let dots: [(Day, Double)] = range != .plan ? [] : log.between(span.from, today).compactMap { w -> (Day, Double)? in
+        let value: Double? = isWeight ? unit.value(shown.kg) : shown.bodyFat
+        let faint: [(Day, Double)] = range != .plan ? [] : log.between(span.from, today).compactMap { w -> (Day, Double)? in
             if isWeight { return (w.day, unit.value(w.kg)) }
             return w.bodyFat.map { (w.day, $0) }
         }
-        let goal: Double? = isWeight ? plan.map { unit.value($0.goal) } : plan?.bodyFat
-        let dashed = planLine(isWeight: isWeight, span: span)
-        let scale = WeightScale(values: rows.map(\.1) + dots.map(\.1) + dashed.map(\.1), goal: goal,
-                                minSpan: isWeight ? (unit == .lb ? 8 : 4) : 4)
-        let change = self.change(measure, range: range, span: span)
-        let changeText: String? = change.map { c in
-            isWeight ? unit.change(c) : points(c)
+        let trend = log.trend(measure, from: span.from, through: today)
+        let trendLine: [(Day, Double)] = trend.map { t -> [(Day, Double)] in
+            if isWeight { return [(t.start, unit.value(t.startValue)), (t.end, unit.value(t.endValue))] }
+            return [(t.start, t.startValue), (t.end, t.endValue)]
+        } ?? []
+        // A week or a month moves by the week; longer stretches by the month.
+        let rate: Double? = trend.map { range.isDaily ? $0.perWeek : $0.perMonth }
+        let rateText: String? = rate.map { r -> String in
+            (isWeight ? unit.change(r) : points(r)) + (range.isDaily ? " a week" : " a month")
         }
-        let good = change.map { c in isWeight ? isGood(c, plan: plan) : (plan?.bodyFat != nil && c < 0) } ?? false
+        let good = rate.map { r in isWeight ? isGood(r, plan: plan) : (plan?.bodyFat != nil && r < 0) } ?? false
+        // The goal gets its own label on the longer stretches; a week or a month keeps to the
+        // weigh-ins, with the plan's pace dashed where it passes.
+        let goal: Double? = range.isDaily ? nil : (isWeight ? plan.map { unit.value($0.goal) } : plan?.bodyFat)
+        let dashed = planLine(isWeight: isWeight, span: span)
+        let minSpan: Double = isWeight ? (unit == .lb ? 8.0 : 4.0) * (range.isDaily ? 0.5 : 1.0) : (range.isDaily ? 2.0 : 4.0)
+        let scale = WeightScale(values: rows.map(\.1) + faint.map(\.1) + dashed.map(\.1) + trendLine.map(\.1),
+                                goal: goal, minSpan: minSpan)
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -614,16 +712,16 @@ private struct WeightTrendPage: View {
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(selectedValue.map { String(format: "%.1f", $0) } ?? "—")
+                Text(value.map { String(format: "%.1f", $0) } ?? "—")
                     .font(.system(size: 34, weight: .ultraLight))
                     .tracking(-1)
                     .foregroundStyle(Theme.ink)
                 Text(isWeight ? unit.rawValue : "%").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
                 Spacer(minLength: 4)
-                if let changeText {
+                if let rateText {
                     HStack(spacing: 0) {
-                        Text(changeText).fontWeight(.medium).foregroundStyle(good ? Theme.weight : Theme.ink)
-                        Text(" " + sinceText(range: range)).foregroundStyle(Theme.muted)
+                        Text("Trend ").foregroundStyle(Theme.muted)
+                        Text(rateText).fontWeight(.medium).foregroundStyle(good ? Theme.weight : Theme.ink)
                     }
                     .font(.system(size: 13, weight: .light))
                     .lineLimit(1)
@@ -631,27 +729,34 @@ private struct WeightTrendPage: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            WeightChart(from: span.from, through: span.through, today: today, line: rows, dots: dots,
-                        plan: dashed, goal: goal, goalTag: goal.map { isWeight ? unit.goal(unit.kg($0)) : percent($0) },
-                        scale: scale, selected: rows.isEmpty ? nil : rowIndex(weeks: weeks, index: index, measure: measure),
-                        showSelection: picked != nil, height: isWeight ? 168 : 104, picked: $picked, weeks: weeks)
+            WeightChart(from: span.from, through: span.through, today: today, line: rows, pointDots: range.isDaily,
+                        faint: faint, plan: dashed, trend: trendLine, goal: goal,
+                        goalTag: goal.map { isWeight ? unit.goal(unit.kg($0)) : percent($0) },
+                        scale: scale, selected: rows.firstIndex(where: { $0.0 == shown.day }),
+                        showSelection: picked != nil, height: isWeight ? 168 : 104, picked: $picked,
+                        days: series.map(\.day))
                 .padding(.top, 6)
             WeightAxis(from: span.from, through: span.through, range: range)
                 .padding(.top, 4)
         }
     }
 
-    /// The plan's dashed line: from its start (or the chart's) down to the goal by its date, then
-    /// level; a stay-under plan and body fat are level throughout.
+    /// The plan's dashed line across the chart: from its start (or the chart's) along its pace to
+    /// the goal by its date, then level; a stay-under plan and body fat are level throughout.
     private func planLine(isWeight: Bool, span: (from: Day, through: Day)) -> [(Day, Double)] {
         guard let plan else { return [] }
         let a = max(span.from, plan.start)
+        guard a <= span.through else { return [] }
         if isWeight {
-            if plan.kind == .byDate {
-                return [(a, unit.value(plan.pace(on: a))), (plan.end, unit.value(plan.goal)),
-                        (max(plan.end, span.through), unit.value(plan.goal))]
+            guard plan.kind == .byDate else {
+                return [(a, unit.value(plan.goal)), (span.through, unit.value(plan.goal))]
             }
-            return [(a, unit.value(plan.goal)), (span.through, unit.value(plan.goal))]
+            guard plan.end <= span.through else {
+                return [(a, unit.value(plan.pace(on: a))), (span.through, unit.value(plan.pace(on: span.through)))]
+            }
+            var line: [(Day, Double)] = [(a, unit.value(plan.pace(on: a))), (max(a, plan.end), unit.value(plan.goal))]
+            if plan.end < span.through { line.append((span.through, unit.value(plan.goal))) }
+            return line
         }
         guard let fat = plan.bodyFat else { return [] }
         return [(a, fat), (span.through, fat)]
@@ -668,48 +773,30 @@ private struct WeightTrendPage: View {
         }
         return "Plan: \(what) ›"
     }
-
-    /// The picked week's place among the points drawn (weeks without body fat aren't drawn there).
-    private func rowIndex(weeks: [WeightWeek], index: Int, measure: WeightMeasure) -> Int? {
-        if measure == .weight { return index }
-        guard weeks[index].bodyFat != nil else { return nil }
-        return weeks[..<index].filter { $0.bodyFat != nil }.count
-    }
-
-    private func change(_ measure: WeightMeasure, range: WeightRange, span: (from: Day, through: Day)) -> Double? {
-        if range == .plan, let plan {
-            if measure == .weight, let recent = log.recent(asOf: today) { return recent - plan.startWeight }
-            return log.change(measure, from: plan.start.adding(days: -7), through: today)
-        }
-        return log.change(measure, from: span.from, through: today)
-    }
-
-    private func sinceText(range: WeightRange) -> String {
-        switch range {
-        case .plan: return "since \(plan?.start.shortTitle ?? "the plan began")"
-        case .year: return "in a year"
-        case .all: return log.first.map { "since \(monthShort[$0.day.month - 1]) \(String($0.day.year))" } ?? ""
-        }
-    }
 }
 
-/// A trend chart: weekly averages as a marigold line, each weigh-in as a faint dot (on the plan's
-/// range), the plan dashed, and gridlines labelled at the right. Drag across it to pick a week.
+/// A trend chart: the weigh-ins (dots joined up) or weekly averages as a marigold line, each
+/// weigh-in faint on the plan's stretch, the straight trend line, the plan dashed, and gridlines
+/// labelled at the right. Drag across it to pick a point.
 private struct WeightChart: View {
     let from: Day
     let through: Day
     let today: Day
     let line: [(Day, Double)]
-    let dots: [(Day, Double)]
+    /// Draw each point as a dot too (Week and Month, where each point is a weigh-in).
+    let pointDots: Bool
+    let faint: [(Day, Double)]
     let plan: [(Day, Double)]
+    let trend: [(Day, Double)]
     let goal: Double?
     let goalTag: String?
     let scale: WeightScale
     let selected: Int?
     let showSelection: Bool
     let height: CGFloat
-    @Binding var picked: Int?
-    let weeks: [WeightWeek]
+    @Binding var picked: Day?
+    /// The days that can be picked.
+    let days: [Day]
 
     static let labelWidth: CGFloat = 30
 
@@ -719,6 +806,13 @@ private struct WeightChart: View {
             let total = Double(max(1, from.days(to: through)))
             func x(_ d: Day) -> CGFloat { CGFloat(Double(from.days(to: d)) / total) * w }
             func y(_ v: Double) -> CGFloat { size.height - CGFloat(scale.fraction(v)) * size.height }
+            func path(_ points: [(Day, Double)]) -> Path {
+                var p = Path()
+                guard let first = points.first else { return p }
+                p.move(to: CGPoint(x: x(first.0), y: y(first.1)))
+                for q in points.dropFirst() { p.addLine(to: CGPoint(x: x(q.0), y: y(q.1))) }
+                return p
+            }
 
             for t in scale.ticks {
                 var grid = Path()
@@ -734,22 +828,27 @@ private struct WeightChart: View {
                 now.addLine(to: CGPoint(x: x(today), y: size.height))
                 ctx.stroke(now, with: .color(Theme.muted.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
-            var faint = Path()
-            for (d, v) in dots {
-                faint.addEllipse(in: CGRect(x: x(d) - 1.6, y: y(v) - 1.6, width: 3.2, height: 3.2))
+            var faintDots = Path()
+            for (d, v) in faint {
+                faintDots.addEllipse(in: CGRect(x: x(d) - 1.6, y: y(v) - 1.6, width: 3.2, height: 3.2))
             }
-            ctx.fill(faint, with: .color(Theme.weight.opacity(0.3)))
+            ctx.fill(faintDots, with: .color(Theme.weight.opacity(0.3)))
             if plan.count >= 2 {
-                var dashed = Path()
-                dashed.move(to: CGPoint(x: x(plan[0].0), y: y(plan[0].1)))
-                for p in plan.dropFirst() { dashed.addLine(to: CGPoint(x: x(p.0), y: y(p.1))) }
-                ctx.stroke(dashed, with: .color(Theme.ink), style: Theme.planStroke)
+                ctx.stroke(path(plan), with: .color(Theme.ink), style: Theme.planStroke)
             }
             if !line.isEmpty {
-                var path = Path()
-                path.move(to: CGPoint(x: x(line[0].0), y: y(line[0].1)))
-                for p in line.dropFirst() { path.addLine(to: CGPoint(x: x(p.0), y: y(p.1))) }
-                ctx.stroke(path, with: .color(Theme.weight), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+                ctx.stroke(path(line), with: .color(Theme.weight),
+                           style: StrokeStyle(lineWidth: pointDots ? 1.5 : 2.25, lineCap: .round, lineJoin: .round))
+            }
+            if pointDots {
+                let r: CGFloat = line.count <= 7 ? 3.5 : 2.75
+                var dots = Path()
+                for (d, v) in line { dots.addEllipse(in: CGRect(x: x(d) - r, y: y(v) - r, width: r * 2, height: r * 2)) }
+                ctx.fill(dots, with: .color(Theme.weight))
+            }
+            if trend.count >= 2 {
+                ctx.stroke(path(trend), with: .color(Theme.ink.opacity(0.6)),
+                           style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
             }
             if let selected, line.indices.contains(selected) {
                 let p = CGPoint(x: x(line[selected].0), y: y(line[selected].1))
@@ -759,11 +858,11 @@ private struct WeightChart: View {
                     mark.addLine(to: CGPoint(x: p.x, y: size.height))
                     ctx.stroke(mark, with: .color(Theme.ink.opacity(0.35)), lineWidth: 1)
                 }
-                let ring = Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+                let ring = Path(ellipseIn: CGRect(x: p.x - 4.5, y: p.y - 4.5, width: 9, height: 9))
                 ctx.fill(ring, with: .color(Theme.paper))
                 ctx.stroke(ring, with: .color(Theme.weight), lineWidth: 2)
             }
-            if let goal, let goalTag {
+            if let goal, let goalTag, goal >= scale.low, goal <= scale.high {
                 ctx.draw(Text(goalTag).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink),
                          at: CGPoint(x: size.width, y: y(goal)), anchor: .trailing)
             }
@@ -783,27 +882,24 @@ private struct WeightChart: View {
         .accessibilityLabel(accessibilityText)
     }
 
-    /// The week nearest the finger.
+    /// The point nearest the finger.
     private func pick(at px: CGFloat, width: CGFloat) {
-        guard width > 0, !weeks.isEmpty else { return }
+        guard width > 0 else { return }
         let total = Double(max(1, from.days(to: through)))
         let day = from.adding(days: Int((Double(px / width) * total).rounded()))
-        var best = 0
-        for (i, w) in weeks.enumerated() where abs(w.start.adding(days: 3).days(to: day)) < abs(weeks[best].start.adding(days: 3).days(to: day)) {
-            best = i
-        }
+        guard let best = days.min(by: { abs($0.days(to: day)) < abs($1.days(to: day)) }) else { return }
         if best != picked { picked = best }
     }
 
     private var accessibilityText: String {
         guard let first = line.first, let last = line.last else { return "No weigh-ins" }
-        var text = "Weekly averages from \(String(format: "%.1f", first.1)) to \(String(format: "%.1f", last.1))"
+        var text = "\(pointDots ? "Weigh-ins" : "Weekly averages") from \(String(format: "%.1f", first.1)) to \(String(format: "%.1f", last.1))"
         if let goalTag { text += ". Plan: \(goalTag)" }
         return text
     }
 }
 
-/// Month or year names under a trend chart.
+/// Day, week, month or year labels under a trend chart.
 private struct WeightAxis: View {
     let from: Day
     let through: Day
@@ -817,29 +913,52 @@ private struct WeightAxis: View {
                     .font(.system(size: 10, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .fixedSize()
-                    .position(x: item.x + 10, y: 7)
+                    .position(x: item.x, y: 7)
             }
         }
         .frame(height: 14)
         .accessibilityHidden(true)
     }
 
+    /// Each label and where its middle goes.
     private func labels(width: CGFloat) -> [(text: String, x: CGFloat)] {
         let total = Double(max(1, from.days(to: through)))
+        func x(_ d: Day) -> CGFloat { CGFloat(Double(from.days(to: d)) / total) * width }
         var out: [(text: String, x: CGFloat)] = []
+        switch range {
+        case .week:
+            // Each day's initial, under its weigh-in.
+            for i in 0...max(0, from.days(to: through)) {
+                let d = from.adding(days: i)
+                out.append((text: d.initial, x: x(d)))
+            }
+            return out
+        case .month:
+            // Each Monday.
+            var d = from
+            while d <= through {
+                let px = x(d)
+                if d.weekday == 2 && px >= 14 && px <= width - 14 { out.append((text: d.shortTitle, x: px)) }
+                d = d.adding(days: 1)
+            }
+            return out
+        case .year, .all, .plan:
+            break
+        }
+        // Months (or years) from the first whole month, each label just after its month begins.
         var m = from.monthStart
         if m < from { m = m.monthEnd.adding(days: 1) }
         while m <= through {
             let show: Bool
             switch range {
-            case .plan: show = true
             case .year: show = m.month % 3 == 1
             case .all: show = m.month == 1
+            default: show = true
             }
-            let x = CGFloat(Double(from.days(to: m)) / total) * width
-            if show && x <= width - 18 && (out.last.map { x - $0.x >= 28 } ?? true) {
+            let px = x(m)
+            if show && px <= width - 18 && (out.last.map { px + 10 - $0.x >= 28 } ?? true) {
                 let text = range == .all || (range == .year && m.month == 1) ? String(m.year) : monthShort[m.month - 1]
-                out.append((text: text, x: x))
+                out.append((text: text, x: px + 10))
             }
             m = m.monthEnd.adding(days: 1)
         }
@@ -1108,5 +1227,141 @@ struct WeightPlanView: View {
         }
         onSave(out)
         dismiss()
+    }
+}
+
+// MARK: - Dot sizes
+
+/// Where the dots on Weigh-ins start and stop growing.
+private struct WeightDotsView: View {
+    let usual: (low: Double, high: Double)?
+    let unit: WeightUnit
+    let onSave: (Double, Double) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    /// In the shown unit, on whole steps.
+    @State private var low: Double
+    @State private var high: Double
+
+    init(low: Double, high: Double, usual: (low: Double, high: Double)?, unit: WeightUnit,
+         onSave: @escaping (Double, Double) -> Void) {
+        self.usual = usual
+        self.unit = unit
+        self.onSave = onSave
+        _low = State(initialValue: (unit.value(low) / unit.step).rounded() * unit.step)
+        _high = State(initialValue: (unit.value(high) / unit.step).rounded() * unit.step)
+    }
+
+    var body: some View {
+        let step = unit.step
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                Text("Dot sizes").font(.system(size: 17, weight: .medium))
+                HStack {
+                    Button("Cancel") { dismiss() }
+                        .font(.system(size: 17, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                    Spacer()
+                    Button("Save") {
+                        onSave(unit.kg(low), unit.kg(high))
+                        dismiss()
+                    }
+                    .font(.system(size: 17, weight: .medium))
+                }
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(minHeight: 44)
+            .padding(.top, 12)
+
+            Text("Dots on Weigh-ins grow with your weight between these two. Under the smallest, a weigh-in is just a point.")
+                .font(.system(size: 13, weight: .light))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+
+            VStack(alignment: .leading, spacing: 18) {
+                stepper("Smallest dot at", value: low,
+                        minus: { low = max(step, low - step) }, plus: { low = min(high - 2 * step, low + step) },
+                        minusLabel: "Lower the smallest", plusLabel: "Raise the smallest")
+                stepper("Largest dot at", value: high,
+                        minus: { high = max(low + 2 * step, high - step) }, plus: { high += step },
+                        minusLabel: "Lower the largest", plusLabel: "Raise the largest")
+            }
+            .padding(.top, 20)
+
+            preview.padding(.top, 24)
+
+            if let usual {
+                let usualLow = (unit.value(usual.low) / step).rounded() * step
+                let usualHigh = (unit.value(usual.high) / step).rounded() * step
+                if usualLow != low || usualHigh != high {
+                    Button {
+                        low = usualLow
+                        high = usualHigh
+                    } label: {
+                        Text("Use your usual range: \(number(usualLow))–\(number(usualHigh)) \(unit.rawValue)")
+                            .font(.system(size: 15, weight: .light))
+                            .foregroundStyle(Theme.ink)
+                            .underline()
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 16)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .background(Theme.paper.ignoresSafeArea())
+    }
+
+    private func number(_ v: Double) -> String {
+        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    }
+
+    private func stepper(_ title: String, value: Double, minus: @escaping () -> Void, plus: @escaping () -> Void,
+                         minusLabel: String, plusLabel: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel(title)
+            AmountStepper(value: "\(number(value)) \(unit.rawValue)", minus: minus, plus: plus,
+                          minusLabel: minusLabel, plusLabel: plusLabel)
+        }
+    }
+
+    /// Weigh-ins from just under the range to its top, drawn as on Weigh-ins but twice the size.
+    private var preview: some View {
+        let values: [Double] = [low - 2 * unit.step, low, low + (high - low) / 4, low + (high - low) / 2,
+                                low + (high - low) * 3 / 4, high]
+        return HStack(alignment: .bottom, spacing: 0) {
+            ForEach(Array(values.enumerated()), id: \.offset) { _, v in
+                let r = WeighInMonthRow.radius(unit.kg(v), low: unit.kg(low), high: unit.kg(high), biggest: 4.4) * 2
+                VStack(spacing: 6) {
+                    Circle().fill(Theme.weight)
+                        .frame(width: r * 2, height: r * 2)
+                        .frame(height: 22)
+                    Text(number(v)).font(.system(size: 11, weight: .light)).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A page that fits the screen and can be pulled down to read Apple Health again (Health Mate
+/// still has to have passed the weigh-in on).
+private struct PullToRead<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                content()
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.always)
+            .refreshable { await WeightHealth.shared.refresh(force: true) }
+        }
     }
 }

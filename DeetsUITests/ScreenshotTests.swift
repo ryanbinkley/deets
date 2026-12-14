@@ -12,7 +12,13 @@ final class ScreenshotTests: XCTestCase {
         app.launchArguments = ["-demo", "-today", "2026-12-01"]
         app.launch()
 
-        XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 10))
+        // Drinks opens on History.
+        XCTAssertTrue(app.buttons["Previous year"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("00-opens-on-history")
+        app.buttons["Today"].tap()
+        XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 5))
+        sleep(1)
         snap("01-today")
 
         app.buttons["Log a drink"].tap()
@@ -155,12 +161,27 @@ final class ScreenshotTests: XCTestCase {
             sleep(1)
         }
         snap("62-weight-weigh-ins")
+        let dotSizes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Dot sizes'")).firstMatch
+        if dotSizes.waitForExistence(timeout: 3) {
+            dotSizes.tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("62a-weight-dot-sizes")
+            app.buttons["Cancel"].tap()
+            sleep(1)
+        }
         app.buttons["Trend"].tap()
         sleep(1)
-        snap("63-weight-trend")
+        snap("63-weight-trend-month")
+        app.buttons["Week"].tap()
+        sleep(1)
+        snap("64-weight-trend-week")
         app.buttons["Year"].tap()
         sleep(1)
-        snap("64-weight-trend-year")
+        snap("65-weight-trend-year")
+        app.buttons["All time"].tap()
+        sleep(1)
+        snap("66-weight-trend-all-time")
     }
 
     /// The new first launch on prefilled sample answers, down the step-by-step path to Today on a plan.

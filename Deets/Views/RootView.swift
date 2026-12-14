@@ -43,7 +43,8 @@ struct RootView: View {
     @AppStorage("showWeight") private var showWeight = true
 
     @State private var section: AppSection = .drinks
-    @State private var tab: AppTab = .today
+    /// Drinks opens on History (the calendar); after making or changing a plan, on Today.
+    @State private var tab: AppTab = .history
     @State private var historyYear = AppClock.today.year
     @State private var logRequest: LogRequest?
     @State private var showSettings = false
@@ -107,9 +108,11 @@ struct RootView: View {
                          onAdjustPlan: { adjustAfterSettings = true; showSettings = false })
         }
         .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
-        .fullScreenCover(isPresented: $showOnboarding, onDismiss: refreshSystemHooks) { FirstLaunchView(includeCheckIns: true) }
-        .fullScreenCover(isPresented: $showPlanMaker) { FirstLaunchView(includeCheckIns: false) }
-        .fullScreenCover(item: $adjusting) { record in
+        .fullScreenCover(isPresented: $showOnboarding, onDismiss: { refreshSystemHooks(); tab = .today }) {
+            FirstLaunchView(includeCheckIns: true)
+        }
+        .fullScreenCover(isPresented: $showPlanMaker, onDismiss: { tab = .today }) { FirstLaunchView(includeCheckIns: false) }
+        .fullScreenCover(item: $adjusting, onDismiss: { tab = .today }) { record in
             if let plan = record.plan {
                 FirstLaunchView(editing: plan, answers: record.answers)
             }

@@ -15,7 +15,8 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   **Dry day** marks the chosen day as one without drinks; it shows on Today, in History and in
   check-ins.
 - **History** and **Trends**: every day, and the year against the plan with a projection. Today,
-  History and Trends are named along the top of **Drinks**; swipe or tap between them.
+  History and Trends are named along the top of **Drinks**; swipe or tap between them. Drinks opens
+  on History; after making or changing a plan, on Today.
 - **Meditate**: a year of meditation sessions read from Apple Health (Mindful Minutes, which TM and
   most meditation apps write): a small violet dot for one session, a bigger one for two, blank for a
   missed day. Tap or drag for a day's sessions. An optional plan: sessions or minutes a month or a year,
@@ -30,9 +31,10 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   once and only new nights are fetched: locked while the phone is locked, left out of iCloud backups,
   and the Oura part deleted when Oura is disconnected.
 - **Weight**: weight and body fat from Apple Health (Withings Health Mate, or any scale, writes
-  there). **Weigh-ins** is a year of marigold dots, one per weigh-in, that shrink as you near your
-  goal, with each month's average; **Trend** is weekly averages of weight and body fat over the plan,
-  a year or all time. An optional plan: a goal weight by a date (a straight line from where you were)
+  there). **Weigh-ins** is a year of marigold dots, one per weigh-in, bigger for heavier days across
+  your usual range (tap the legend to set it), with each month's average; **Trend** is weight and
+  body fat over a week or a month (each weigh-in), a year, all time or the plan (weekly averages),
+  each with a straight trend line. Pull either page down to read Apple Health again. An optional plan: a goal weight by a date (a straight line from where you were)
   or to stay at or under, and body fat to stay at or under. Read only; a copy stays on the iPhone
   like Sleep's. A note shows when nothing new has come from Health for a few days.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
@@ -72,6 +74,12 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
   reading nearest it that day. Weeks run Monday to Sunday. "Under the plan's pace" compares the
   latest weigh-in with where the plan's line is that day; a year's change is its last week's average
   against its first.
+- **Weight dots**: the smallest dot at the bottom of your usual range, the largest at its top and
+  above, area growing in between; under the range, just a point. Until you set it, the usual range is
+  the 10th to 90th percentile of the last year's weigh-ins, widened to whole 5 lb (2.5 kg) and at
+  least 10 lb (5 kg) across.
+- **Weight trend line**: the least-squares straight line through the stretch's weigh-ins, drawn from
+  the first to the last; its slope is shown a week (Week, Month) or a month (longer stretches).
 - **Step plans wait for you**: a week that goes over holds the plan where it is for another week.
 - **Year to date** counts finished days, plus today once something is logged today.
 - **Projection** = year to date + the last 13 weeks' daily average × the days left.
