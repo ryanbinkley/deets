@@ -124,11 +124,59 @@ final class WeightTests: XCTestCase {
         XCTAssertEqual(WeightPlan.suggested(log: log, unit: .kg, today: today)!.goal, 81)
     }
 
-    func testDotsShrinkTowardTheGoal() {
-        XCTAssertEqual(WeightDots.size(178 * lb, goal: 178 * lb), 0)
-        XCTAssertEqual(WeightDots.size(186 * lb, goal: 178 * lb), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(WeightDots.size(200 * lb, goal: 178 * lb), 1)
-        XCTAssertEqual(WeightDots.size(170 * lb, goal: 178 * lb), 0.5, accuracy: 1e-9)
+    func testDotsGrowAcrossTheUsualRange() {
+        XCTAssertEqual(WeightDots.size(170 * lb, low: 170 * lb, high: 180 * lb)!, 0, accuracy: 1e-9)
+        XCTAssertEqual(WeightDots.size(175 * lb, low: 170 * lb, high: 180 * lb)!, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(WeightDots.size(180 * lb, low: 170 * lb, high: 180 * lb)!, 1, accuracy: 1e-9)
+        XCTAssertEqual(WeightDots.size(186 * lb, low: 170 * lb, high: 180 * lb), 1)
+        // Under the range: just a point.
+        XCTAssertNil(WeightDots.size(169.8 * lb, low: 170 * lb, high: 180 * lb))
+    }
+
+    func testTheUsualRangeIsRoundAndAtLeastTenPoundsAcross() {
+        // Floating between about 171 and 179 lb, with an odd day either side.
+        let usual = (0..<100).map { (171 + Double($0 % 9)) * lb } + [166 * lb, 184 * lb]
+        let r = WeightDots.usualRange(usual, unit: .lb)!
+        XCTAssertEqual(WeightUnit.lb.value(r.low), 170, accuracy: 1e-6)
+        XCTAssertEqual(WeightUnit.lb.value(r.high), 180, accuracy: 1e-6)
+        // Very steady: still 10 lb across.
+        let steady = WeightDots.usualRange([176 * lb, 176.4 * lb, 175.8 * lb], unit: .lb)!
+        XCTAssertEqual(WeightUnit.lb.value(steady.low), 175, accuracy: 1e-6)
+        XCTAssertEqual(WeightUnit.lb.value(steady.high), 185, accuracy: 1e-6)
+        // Kilograms round to 2.5 and span at least 5.
+        let kg = WeightDots.usualRange([80.2, 81, 81.9], unit: .kg)!
+        XCTAssertEqual(kg.low, 80, accuracy: 1e-6)
+        XCTAssertEqual(kg.high, 85, accuracy: 1e-6)
+        XCTAssertNil(WeightDots.usualRange([], unit: .lb))
+    }
+
+    func testTrendIsTheBestStraightLine() {
+        let start = Day(year: 2026, month: 11, day: 1)
+        // A pound down every other day, and body fat a tenth down with it.
+        let log = WeightLog(weighIns: (0..<7).map { i in
+            WeighIn(day: start.adding(days: i * 2), kg: (180 - Double(i)) * lb, bodyFat: 22 - Double(i) * 0.1)
+        })
+        let t = log.trend(.weight, from: start, through: start.adding(days: 30))!
+        XCTAssertEqual(t.start, start)
+        XCTAssertEqual(t.end, start.adding(days: 12))
+        XCTAssertEqual(WeightUnit.lb.value(t.perDay), -0.5, accuracy: 1e-9)
+        XCTAssertEqual(WeightUnit.lb.value(t.perWeek), -3.5, accuracy: 1e-9)
+        XCTAssertEqual(WeightUnit.lb.value(t.startValue), 180, accuracy: 1e-9)
+        XCTAssertEqual(WeightUnit.lb.value(t.endValue), 174, accuracy: 1e-9)
+        let fat = log.trend(.bodyFat, from: start, through: start.adding(days: 30))!
+        XCTAssertEqual(fat.perDay, -0.05, accuracy: 1e-9)
+
+        // Up and down evenly around 80 kg: flat.
+        let swings = [0.6, -0.6, -0.6, -0.6, -0.6, 0.6]
+        let flat = WeightLog(weighIns: swings.enumerated().map { i, d in
+            WeighIn(day: start.adding(days: i), kg: 80 + d, bodyFat: nil)
+        })
+        XCTAssertEqual(flat.trend(.weight, from: start, through: start.adding(days: 6))!.perDay, 0, accuracy: 1e-12)
+        XCTAssertNil(flat.trend(.bodyFat, from: start, through: start.adding(days: 6)))
+
+        // One day isn't a trend.
+        let one = WeightLog(weighIns: [WeighIn(day: start, kg: 80, bodyFat: 20)])
+        XCTAssertNil(one.trend(.weight, from: start, through: start.adding(days: 6)))
     }
 
     func testScaleTicksStayRoundAndClearOfTheGoal() {
@@ -157,6 +205,13 @@ final class WeightTests: XCTestCase {
         XCTAssertEqual(WeightRange.all.days(log: log, plan: nil, today: today).from, Day(year: 2024, month: 3, day: 4))
         XCTAssertEqual(WeightRange.year.days(log: log, plan: nil, today: today).through, today)
         XCTAssertEqual(WeightRange.year.days(log: log, plan: nil, today: today).from.weekday, 2)
+        // Only the plan's stretch runs on past today.
+        XCTAssertEqual(WeightRange.year.days(log: log, plan: plan, today: today).through, today)
+        XCTAssertEqual(WeightRange.week.days(log: log, plan: plan, today: today).from, Day(year: 2026, month: 12, day: 7))
+        XCTAssertEqual(WeightRange.month.days(log: log, plan: plan, today: today).from, Day(year: 2026, month: 11, day: 14))
+        XCTAssertEqual(WeightRange.month.days(log: log, plan: plan, today: today).through, today)
+        XCTAssertTrue(WeightRange.week.isDaily)
+        XCTAssertFalse(WeightRange.year.isDaily)
     }
 
     func testCodable() throws {

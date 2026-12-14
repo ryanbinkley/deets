@@ -184,6 +184,42 @@ public struct WeightLog: Sendable {
         guard let last = latest(onOrBefore: today) else { return nil }
         return average(.weight, from: last.day.adding(days: -6), through: last.day).value
     }
+
+    /// The straight line that best fits a stretch's weigh-ins (least squares), drawn from its first
+    /// weigh-in to its last. Nil without readings on at least two different days.
+    public func trend(_ measure: WeightMeasure, from: Day, through: Day) -> WeightTrend? {
+        let points = between(from, through).compactMap { w -> (x: Double, y: Double)? in
+            let v: Double? = measure == .weight ? w.kg : w.bodyFat
+            return v.map { (x: Double(from.days(to: w.day)), y: $0) }
+        }
+        guard let first = points.first, let last = points.last, last.x > first.x else { return nil }
+        let n = Double(points.count)
+        let mx = points.reduce(0.0) { $0 + $1.x } / n
+        let my = points.reduce(0.0) { $0 + $1.y } / n
+        var sxy = 0.0, sxx = 0.0
+        for p in points {
+            sxy += (p.x - mx) * (p.y - my)
+            sxx += (p.x - mx) * (p.x - mx)
+        }
+        let slope = sxy / sxx
+        return WeightTrend(start: from.adding(days: Int(first.x)), end: from.adding(days: Int(last.x)),
+                           startValue: my + slope * (first.x - mx), endValue: my + slope * (last.x - mx),
+                           perDay: slope)
+    }
+}
+
+/// A straight-line trend through a stretch's weigh-ins (weight in kilograms, body fat in percent).
+public struct WeightTrend: Equatable, Sendable {
+    public let start: Day
+    public let end: Day
+    public let startValue: Double
+    public let endValue: Double
+    /// How much it moves a day.
+    public let perDay: Double
+
+    public var perWeek: Double { perDay * 7 }
+    /// An average month (365.25 / 12 days).
+    public var perMonth: Double { perDay * 365.25 / 12 }
 }
 
 /// A goal weight, reached by a date or kept under, and a body fat percentage to stay at or under.
@@ -263,13 +299,29 @@ public struct WeightPlan: Codable, Equatable, Sendable {
     }
 }
 
-/// How big a weigh-in's dot is, from 0 (a speck) to 1 (neighbours touch): by how far it is from
-/// the goal, full size 16 lb (about 7.3 kg) or more away. So the dots shrink as you near it.
+/// Dot sizes on Weigh-ins: they grow with weight across your usual range, smallest at its bottom
+/// and largest at its top and above. Under it, a weigh-in is just a point.
 public enum WeightDots {
-    public static let span = 16 * WeightUnit.kgPerPound
+    /// 0 at `low`, 1 at `high` and above; nil under `low`.
+    public static func size(_ kg: Double, low: Double, high: Double) -> Double? {
+        guard kg >= low - 1e-9 else { return nil }
+        guard high > low else { return 1 }
+        return min(1, (kg - low) / (high - low))
+    }
 
-    public static func size(_ kg: Double, goal: Double) -> Double {
-        min(1, max(0, abs(kg - goal) / span))
+    /// Where someone usually is: the 10th to the 90th percentile of their weigh-ins, widened to
+    /// whole 5 lb (2.5 kg) and at least 10 lb (5 kg) across. Nil without weigh-ins.
+    public static func usualRange(_ kgs: [Double], unit: WeightUnit) -> (low: Double, high: Double)? {
+        guard !kgs.isEmpty else { return nil }
+        let sorted = kgs.map { unit.value($0) }.sorted()
+        func percentile(_ p: Double) -> Double {
+            sorted[min(sorted.count - 1, max(0, Int((Double(sorted.count - 1) * p).rounded())))]
+        }
+        let round = unit == .lb ? 5.0 : 2.5
+        let low = (percentile(0.1) / round + 1e-9).rounded(.down) * round
+        var high = (percentile(0.9) / round - 1e-9).rounded(.up) * round
+        high = max(high, low + 2 * round)
+        return (unit.kg(low), unit.kg(high))
     }
 }
 
@@ -313,18 +365,26 @@ public struct WeightScale: Equatable, Sendable {
 
 /// The stretch of days a trend chart covers.
 public enum WeightRange: String, CaseIterable, Sendable {
-    case plan = "Plan", year = "Year", all = "All time"
+    case week = "Week", month = "Month", year = "Year", all = "All time", plan = "Plan"
 
-    /// First day shown, and the last: the axis runs on to a plan's date, so what's left shows.
+    /// Week and Month draw each weigh-in; the longer stretches draw weekly averages.
+    public var isDaily: Bool { self == .week || self == .month }
+
+    /// First day shown, and the last. The plan's stretch runs on to its date, so what's left
+    /// shows; the others end today.
     public func days(log: WeightLog, plan: WeightPlan?, today: Day) -> (from: Day, through: Day) {
-        let through = plan.map { $0.kind == .byDate && $0.end > today ? $0.end : today } ?? today
         switch self {
-        case .plan:
-            return ((plan?.start ?? today).adding(days: -28).weekStart, through)
+        case .week:
+            return (today.adding(days: -6), today)
+        case .month:
+            return (today.adding(days: -29), today)
         case .year:
-            return (today.adding(days: -363).weekStart, through)
+            return (today.adding(days: -363).weekStart, today)
         case .all:
-            return ((log.first?.day ?? today).weekStart, through)
+            return ((log.first?.day ?? today).weekStart, today)
+        case .plan:
+            let through = plan.map { $0.kind == .byDate && $0.end > today ? $0.end : today } ?? today
+            return ((plan?.start ?? today).adding(days: -28).weekStart, through)
         }
     }
 }
