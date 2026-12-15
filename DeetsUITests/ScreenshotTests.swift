@@ -26,17 +26,15 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         snap("02-log")
 
-        // Mark today a dry day, and see it on Today.
+        // Mark today a dry day: the panel closes, and Today shows it.
         app.buttons["Dry day"].tap()
-        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
-        snap("02a-dry-day")
-        app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["Log a drink"].waitForExistence(timeout: 5))
         sleep(1)
         snap("02b-today-dry-day")
         app.buttons["Log a drink"].tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
         sleep(1)
+        snap("02a-dry-day")
 
         // Log one of The Usual and check the confirmation appears.
         let usual = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add '")).firstMatch

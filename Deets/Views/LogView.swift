@@ -348,6 +348,14 @@ struct LogView: View {
         lastAdd = nil
         justAdded = false
         logs += 1
+        // Marking a day dry is the end of logging it: the check fills, then the panel closes.
+        // Taking a mark off keeps the panel open, since a drink is likely next.
+        if !marked {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                dismiss()
+            }
+        }
     }
 
     private func undo() {
