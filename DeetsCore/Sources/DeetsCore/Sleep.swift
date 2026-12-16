@@ -628,8 +628,11 @@ public enum SleepMetric: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Judged on the number as shown (every metric shows as a whole score, bpm, % or minute), so an
+    /// average that reads "4h 55m" never shows as missing a 4h 55m plan.
     public func meets(_ value: Double, _ target: Double) -> Bool {
-        higherIsBetter ? value >= target - 1e-9 : value <= target + 1e-9
+        let shown = value.rounded()
+        return higherIsBetter ? shown >= target - 1e-9 : shown <= target + 1e-9
     }
 }
 

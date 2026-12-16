@@ -267,6 +267,12 @@ final class SleepTests: XCTestCase {
         XCTAssertEqual(week.average ?? 0, 950.0 / 7, accuracy: 0.001)
         XCTAssertEqual(week.isOnPlan, false)                // four nights of seven, but the average is short
         XCTAssertEqual(all.stretch(SleepPlan(metric: .deepRem, target: 135), from: monday, through: monday.adding(days: 6)).isOnPlan, true)
+        // Judged as shown: 135.7 reads "2h 16m", so it reaches a 2h 16m plan but not 2h 17m.
+        XCTAssertEqual(SleepMetric.deepRem.format(950.0 / 7), "2h 16m")
+        XCTAssertEqual(all.stretch(SleepPlan(metric: .deepRem, target: 136), from: monday, through: monday.adding(days: 6)).isOnPlan, true)
+        XCTAssertEqual(all.stretch(SleepPlan(metric: .deepRem, target: 137), from: monday, through: monday.adding(days: 6)).isOnPlan, false)
+        XCTAssertTrue(SleepMetric.lowestHeartRate.meets(55.4, 55))
+        XCTAssertFalse(SleepMetric.lowestHeartRate.meets(55.6, 55))
 
         // One night against the number.
         XCTAssertEqual(all.stretch(plan, from: monday, through: monday).isOnPlan, true)
