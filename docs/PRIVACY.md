@@ -25,6 +25,8 @@ can turn access off in Settings › Privacy & Security › Health › Deets.
 
 If you connect your Oura account, Deets reads your sleep summaries (sleep score and what goes into
 it, restfulness, deep and REM sleep, heart rate and HRV) straight from Oura's service to your iPhone.
+Activity plans also read Oura's daily activity score, to compare with your active days; it stays in
+memory while the app is open and isn't saved.
 
 Signing in passes through Deets' sign-in helper, a small service that trades Oura's one-time sign-in
 code for access and renews that access when it expires. It stores nothing and keeps no logs, and your

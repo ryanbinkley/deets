@@ -213,4 +213,31 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(old.sprints, 0)
         XCTAssertEqual(old.timesOver, 1)
     }
+
+    func testOuraScoreMatchingTheActiveDays() throws {
+        let plans = ActivityPlans(rowingUntil: ActivityPlans.rowingOff)
+        // Ten days: active on the first four (12,000 steps), resting on the rest.
+        let days = (0..<10).map { (i: Int) -> ActivityDay in
+            ActivityDay(day: monday.adding(days: i), steps: i < 4 ? 12_000 : 4_000)
+        }
+        let log = ActivityLog(days: days)
+        // Oura mostly agrees: the active days score 80+, but a rest day (day 5) scores 84 and
+        // active day 3 only 76.
+        let raw = [88, 91, 82, 76, 60, 84, 70, 65, 72, 58]
+        var scores: [Day: Int] = [:]
+        for (i, s) in raw.enumerated() { scores[monday.adding(days: i)] = s }
+        scores[monday.adding(days: 40)] = 99   // out of range
+        let m = try XCTUnwrap(OuraActivityMatch.find(scores: scores, log: log, plans: plans,
+                                                     from: monday, through: monday.adding(days: 9)))
+        // 4 active days; 77–82 all give 4 days (88, 91, 82, 84); the higher wins.
+        XCTAssertEqual(m.score, 82)
+        XCTAssertEqual(m.days, 4)
+        XCTAssertEqual(m.active, 4)
+        XCTAssertEqual(m.both, 3)
+        XCTAssertEqual(m.scored, 10)
+        XCTAssertNil(OuraActivityMatch.find(scores: [:], log: log, plans: plans, from: monday, through: monday))
+        // Days Oura couldn't score are left out.
+        let docs = [OuraDailyActivity(day: "2026-12-07", score: 81), OuraDailyActivity(day: "2026-12-08", score: nil)]
+        XCTAssertEqual(OuraDailyActivity.scores(docs), [Day(year: 2026, month: 12, day: 7): 81])
+    }
 }

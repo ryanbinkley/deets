@@ -193,6 +193,21 @@ extension DemoData {
         }
         return out
     }
+
+    /// Made-up Oura activity scores for the demo days: higher with more steps and a workout, and
+    /// carried a little from the days before, as Oura's score is.
+    static func ouraActivity(today: Day) -> [Day: Int] {
+        var rng = SplitMix64(seed: 4127)
+        var out: [Day: Int] = [:]
+        var carry = 0.0
+        for d in activity(today: today) {
+            let own = 58 + min(26, d.steps / 1_000 * 1.9) + (d.strength.isEmpty ? 0 : 7) + Double(min(d.timesOver, 4))
+            carry = 0.6 * carry + 0.4 * own
+            let score = 0.55 * own + 0.45 * carry + (rng.next() - 0.5) * 8
+            out[d.day] = Int(min(99, max(35, score)).rounded())
+        }
+        return out
+    }
 }
 
 /// Small deterministic random generator so demo data is the same every run.

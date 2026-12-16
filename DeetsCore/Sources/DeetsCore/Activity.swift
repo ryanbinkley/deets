@@ -442,3 +442,59 @@ public enum ActivityPace {
         }
     }
 }
+
+/// One day of Oura's activity, as its API sends it; only the score is read.
+public struct OuraDailyActivity: Codable, Hashable, Sendable {
+    public let day: String
+    public let score: Int?
+
+    public init(day: String, score: Int?) {
+        self.day = day
+        self.score = score
+    }
+
+    /// Scored days, by day.
+    public static func scores(_ docs: [OuraDailyActivity]) -> [Day: Int] {
+        var out: [Day: Int] = [:]
+        for doc in docs {
+            if let score = doc.score, let day = Day(key: doc.day) { out[day] = score }
+        }
+        return out
+    }
+}
+
+/// The Oura activity score that marks about as many days as Deets counts active, and how many of
+/// those are the same days.
+public struct OuraActivityMatch: Equatable, Sendable {
+    /// Days scoring this or more.
+    public let score: Int
+    /// How many days scored `score` or more.
+    public let days: Int
+    /// Deets' active days.
+    public let active: Int
+    /// Days both active and scoring `score` or more.
+    public let both: Int
+    /// Days with an Oura score.
+    public let scored: Int
+
+    /// Over `from` through `through`: the score whose count of days at or above it is closest to
+    /// the active days (the higher score when two are as close). Nil without a scored day.
+    public static func find(scores: [Day: Int], log: ActivityLog, plans: ActivityPlans,
+                            from: Day, through: Day) -> OuraActivityMatch? {
+        let inRange = scores.filter { (d: Day, _: Int) -> Bool in d >= from && d <= through }
+        guard !inRange.isEmpty else { return nil }
+        let active = Set(log.between(from, through).filter { (d: ActivityDay) -> Bool in
+            ActivityDots.isActive(d, plans: plans)
+        }.map(\.day))
+        var best: (score: Int, days: Int)?
+        for t in 0...100 {
+            let days = inRange.values.filter { (s: Int) -> Bool in s >= t }.count
+            if let b = best, abs(days - active.count) > abs(b.days - active.count) { continue }
+            best = (t, days)
+        }
+        guard let best else { return nil }
+        let both = inRange.filter { (d: Day, s: Int) -> Bool in s >= best.score && active.contains(d) }.count
+        return OuraActivityMatch(score: best.score, days: best.days, active: active.count, both: both,
+                                 scored: inRange.count)
+    }
+}

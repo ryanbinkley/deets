@@ -104,6 +104,7 @@ final class OuraLink: ObservableObject {
         loadedHistory = false
         lastLoad = nil
         problem = nil
+        activityScores = nil
         SleepCache.delete(SleepCache.oura)
     }
 
@@ -211,6 +212,32 @@ final class OuraLink: ObservableObject {
         let sleep = Array(sleepDocs.values)
         let daily = Array(dailyDocs.values)
         nights = await Task.detached(priority: .userInitiated) { OuraNight.nights(sleep: sleep, daily: daily) }.value
+    }
+
+    // MARK: Activity
+
+    private var activityScores: (from: Day, through: Day, scores: [Day: Int], at: Date)?
+
+    /// Oura's daily activity scores, `from` through `through`, to set beside Deets' active days.
+    /// Straight from Oura and kept in memory only (ten minutes); nil when Oura isn't connected or
+    /// didn't answer. Unlike sleep, a failure here never signs Oura out.
+    func activityScores(from: Day, through: Day) async -> [Day: Int]? {
+        if AppClock.isDemo {
+            return DemoData.ouraActivity(today: AppClock.today).filter { (d: Day, _: Int) -> Bool in d >= from && d <= through }
+        }
+        guard isConnected else { return nil }
+        if let kept = activityScores, kept.from == from, kept.through == through,
+           Date().timeIntervalSince(kept.at) < 10 * 60 {
+            return kept.scores
+        }
+        do {
+            let docs: [OuraDailyActivity] = try await pages("daily_activity", from: from, through: through.adding(days: 1))
+            let scores = OuraDailyActivity.scores(docs).filter { (d: Day, _: Int) -> Bool in d >= from && d <= through }
+            activityScores = (from, through, scores, Date())
+            return scores
+        } catch {
+            return nil
+        }
     }
 
     private func pages<Item: Codable & Sendable>(_ path: String, from: Day, through: Day) async throws -> [Item] {

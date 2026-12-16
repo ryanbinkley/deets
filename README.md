@@ -42,8 +42,10 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   (3 strength sessions, 60,000 steps on average, 8 times over 150 bpm) with the same period buttons:
   **Week** and **Month** are the running total a day at a time against the pace to the period's
   number, **Year** a bar a finished week and **All time** a bar a finished month (a week's worth on
-  average). **Plans** sets the numbers, the heart rate and the active-day steps. Read only; a copy
-  stays on the iPhone like Sleep's. Pull either page down to read Apple Health again.
+  average). **Plans** sets the numbers, the heart rate and the active-day steps, and with Oura
+  connected shows the Oura activity score that marks about as many days this year as the active
+  days do, and how many are the same days (read from Oura when Plans opens, not kept). Read only; a
+  copy stays on the iPhone like Sleep's. Pull either page down to read Apple Health again.
 - **Weight**: weight and body fat from Apple Health (Withings Health Mate, or any scale, writes
   there). **Weigh-ins** is a year of marigold dots, one per weigh-in, bigger for heavier days across
   your usual range (tap the legend to set it), with each month's average; **Trend** is weight and

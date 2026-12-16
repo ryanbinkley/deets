@@ -1008,6 +1008,9 @@ private struct ActivityAxis: View {
 struct ActivityPlansView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var plans: ActivityPlans
+    /// This year's Oura activity scores, to set beside the active days; nil until they come.
+    @State private var ouraScores: [Day: Int]?
+    @State private var ouraAsked = false
     let log: ActivityLog
     let today: Day
     let onSave: (ActivityPlans) -> Void
@@ -1049,7 +1052,7 @@ struct ActivityPlansView: View {
                 activeRow
                 Hairline()
 
-                activityNote("From Apple Health: workouts, steps and heart rate, which your Apple Watch writes. Deets only reads them, keeps a copy on this iPhone and never sends it to iCloud.", size: 12)
+                activityNote("From Apple Health: workouts, steps and heart rate, which your Apple Watch writes. Deets only reads them, keeps a copy on this iPhone and never sends it to iCloud.\(OuraLink.shared.isConnected ? " The Oura activity score comes straight from Oura and isn’t kept." : "")", size: 12)
                     .padding(.top, 12)
             }
             .padding(.horizontal, 24)
@@ -1059,6 +1062,13 @@ struct ActivityPlansView: View {
         .background(Theme.paper.ignoresSafeArea())
         .presentationDetents([.large])
         .sensoryFeedback(.selection, trigger: plans)
+        .task {
+            let oura = OuraLink.shared
+            if oura.isConnected {
+                ouraScores = await oura.activityScores(from: Day(year: today.year, month: 1, day: 1), through: today)
+            }
+            ouraAsked = true
+        }
     }
 
     /// The last 12 finished weeks the plan counts, newest first.
@@ -1172,8 +1182,26 @@ struct ActivityPlansView: View {
                     minus: "Active day: fewer steps", plus: "Active day: more steps",
                     down: { plans.stepActiveSteps(up: false) }, up: { plans.stepActiveSteps(up: true) })
             historyLine("Last 90 days: ", "\(active) of 90 active", good: false)
+            ouraLines
         }
         .padding(.top, 12)
+    }
+
+    /// The Oura activity score that marks about as many days this year as the active days do.
+    @ViewBuilder private var ouraLines: some View {
+        let oura = OuraLink.shared
+        let jan1 = Day(year: today.year, month: 1, day: 1)
+        let match = ouraScores.flatMap { (s: [Day: Int]) -> OuraActivityMatch? in
+            OuraActivityMatch.find(scores: s, log: log, plans: plans, from: jan1, through: today)
+        }
+        if let match {
+            historyLine("Oura activity score: ", "\(match.score) or more on \(match.days) days this year", good: false)
+            noteLine("About as many as your \(match.active) active days, and \(match.both) of them are the same days. Oura’s score also counts the week before, so a rest day after a busy week can still score high.")
+        } else if oura.isConnected {
+            historyLine("Oura activity score: ", ouraAsked ? "Oura didn’t send any this year" : "reading…", good: false)
+        } else if oura.isAvailable {
+            noteLine("Connect Oura in Sleep to see which Oura activity score gives as many days.")
+        }
     }
 
     private func head(_ name: String, source: String) -> some View {

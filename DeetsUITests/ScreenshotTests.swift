@@ -184,7 +184,16 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
         sleep(1)
         snap("58-activity-plans")
-        app.buttons["Cancel"].tap()
+        // The active day and the Oura activity score that marks as many days.
+        app.swipeUp()
+        sleep(2)
+        snap("58a-activity-plans-active-day")
+        let cancel = app.buttons["Cancel"]
+        for _ in 0..<3 where cancel.exists && !cancel.isHittable {
+            app.swipeDown()
+            sleep(1)
+        }
+        if cancel.exists && cancel.isHittable { cancel.tap() }
         sleep(1)
 
         // Weight, from (made-up) Withings weigh-ins in Apple Health: the plan first, then the year of
