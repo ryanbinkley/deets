@@ -36,7 +36,8 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   your usual range (tap the legend to set it), with each month's average; **Trend** is weight and
   body fat over a week or a month (each weigh-in), a year, all time or the plan (weekly averages),
   each with a straight trend line. Pull either page down to read Apple Health again. An optional plan: a goal weight by a date (a straight line from where you were)
-  or to stay at or under, and body fat to stay at or under. Read only; a copy stays on the iPhone
+  or to stay at or under, or to be at or under on a share of the days you weigh in (75% to start;
+  Weigh-ins shows the last 30 days against it), and body fat to stay at or under. Read only; a copy stays on the iPhone
   like Sleep's. A note shows when nothing new has come from Health for a few days.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
   violet `#8A4DFF`, sleep cobalt `#2F6BFF`, weight marigold `#F0A000` (`#FFB627` dark), and for

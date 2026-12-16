@@ -99,6 +99,28 @@ final class WeightTests: XCTestCase {
         XCTAssertEqual(stay.margin(79.5, on: today), 0.5, accuracy: 1e-9)
     }
 
+    func testMostDaysCountsTheDaysAtOrUnderTheGoal() {
+        let start = Day(year: 2026, month: 12, day: 1)
+        // 179 lb, 180, 179, 178.5, 181 on five days, then nothing on the sixth.
+        let lbs = [179.0, 180, 179, 178.5, 181]
+        let log = WeightLog(weighIns: lbs.enumerated().map { i, v in WeighIn(day: start.adding(days: i), kg: v * lb, bodyFat: nil) })
+        let plan = WeightPlan(goal: 179 * lb, kind: .mostDays, start: start, startWeight: 180 * lb,
+                              end: start, bodyFat: nil)
+        XCTAssertEqual(plan.daysShare, 0.75)
+        XCTAssertTrue(plan.losing)
+        XCTAssertEqual(plan.pace(on: start.adding(days: 3)), 179 * lb)
+        let all = plan.daysAtOrUnder(log, from: start, through: start.adding(days: 5))
+        XCTAssertEqual(all.met, 3)          // 179 counts: at or under
+        XCTAssertEqual(all.counted, 5)
+        XCTAssertEqual(plan.meetsShare(met: all.met, counted: all.counted), false)    // 60% < 75%
+        let firstFour = plan.daysAtOrUnder(log, from: start, through: start.adding(days: 3))
+        XCTAssertEqual(plan.meetsShare(met: firstFour.met, counted: firstFour.counted), true)   // 3 of 4
+        XCTAssertNil(plan.meetsShare(met: 0, counted: 0))
+        var sixty = plan
+        sixty.share = 0.6
+        XCTAssertEqual(sixty.meetsShare(met: 3, counted: 5), true)
+    }
+
     func testWhatsLeft() {
         let today = Day(year: 2026, month: 12, day: 13)
         let plan = WeightPlan(goal: 178 * lb, kind: .byDate, start: today, startWeight: 183.7 * lb,
@@ -218,6 +240,14 @@ final class WeightTests: XCTestCase {
         let plan = WeightPlan(goal: 80.7, kind: .stay, start: Day(year: 2026, month: 12, day: 13), startWeight: 83,
                               end: Day(year: 2027, month: 6, day: 1), bodyFat: 20)
         XCTAssertEqual(try JSONDecoder().decode(WeightPlan.self, from: JSONEncoder().encode(plan)), plan)
+        let most = WeightPlan(goal: 81, kind: .mostDays, start: Day(year: 2026, month: 12, day: 13), startWeight: 83,
+                              end: Day(year: 2027, month: 6, day: 1), bodyFat: nil, share: 0.8)
+        XCTAssertEqual(try JSONDecoder().decode(WeightPlan.self, from: JSONEncoder().encode(most)), most)
+        // A plan saved before shares existed still reads, at 75%.
+        let old = #"{"goal":81,"kind":"stay","start":{"year":2026,"month":12,"day":13},"startWeight":83,"end":{"year":2027,"month":6,"day":1}}"#
+        let read = try JSONDecoder().decode(WeightPlan.self, from: Data(old.utf8))
+        XCTAssertNil(read.share)
+        XCTAssertEqual(read.daysShare, 0.75)
         let w = [WeighIn(day: Day(year: 2026, month: 12, day: 13), kg: 82.9, bodyFat: nil)]
         XCTAssertEqual(try JSONDecoder().decode([WeighIn].self, from: JSONEncoder().encode(w)), w)
     }

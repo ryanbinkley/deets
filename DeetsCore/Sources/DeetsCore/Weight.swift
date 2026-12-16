@@ -222,13 +222,16 @@ public struct WeightTrend: Equatable, Sendable {
     public var perMonth: Double { perDay * 365.25 / 12 }
 }
 
-/// A goal weight, reached by a date or kept under, and a body fat percentage to stay at or under.
+/// A goal weight, reached by a date, kept under, or kept under on a share of days, and a body fat
+/// percentage to stay at or under.
 public struct WeightPlan: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         /// Get to the goal by `end`, along a straight line from where you were.
         case byDate
         /// Stay at or under the goal.
         case stay
+        /// Be at or under the goal on `daysShare` of the days you weigh in (75% to start).
+        case mostDays
     }
 
     public var goal: Double          // kg
@@ -239,18 +242,40 @@ public struct WeightPlan: Codable, Equatable, Sendable {
     public var end: Day
     /// Body fat to stay at or under, in percent; nil for none.
     public var bodyFat: Double?
+    /// For a most-days plan, the share of weigh-in days to be at or under the goal (0.75 for 75%).
+    public var share: Double?
 
-    public init(goal: Double, kind: Kind, start: Day, startWeight: Double, end: Day, bodyFat: Double?) {
+    public init(goal: Double, kind: Kind, start: Day, startWeight: Double, end: Day, bodyFat: Double?,
+                share: Double? = nil) {
         self.goal = goal
         self.kind = kind
         self.start = start
         self.startWeight = startWeight
         self.end = end
         self.bodyFat = bodyFat
+        self.share = share
     }
 
+    /// The share a most-days plan asks for: 75% unless set.
+    public var daysShare: Double { share ?? 0.75 }
+
+    /// Where a most-days share can be set: 50% to 95%, in steps of 5.
+    public static let shareRange: ClosedRange<Double> = 0.5...0.95
+
     /// Losing toward the goal (or holding under it), rather than gaining toward it.
-    public var losing: Bool { kind == .stay || goal <= startWeight }
+    public var losing: Bool { kind != .byDate || goal <= startWeight }
+
+    /// Weigh-in days from `from` through `through`, and how many were at or under the goal.
+    public func daysAtOrUnder(_ log: WeightLog, from: Day, through: Day) -> (met: Int, counted: Int) {
+        let days = log.between(from, through)
+        return (days.filter { $0.kg <= goal + 1e-9 }.count, days.count)
+    }
+
+    /// Whether `met` of `counted` days reaches the plan's share; nil with no days to count.
+    public func meetsShare(met: Int, counted: Int) -> Bool? {
+        guard counted > 0 else { return nil }
+        return Double(met) / Double(counted) >= daysShare - 1e-9
+    }
 
     /// Where the plan says you'd be on `day`: on the line from the start to the goal, or at the
     /// goal for a stay-under plan (and once the date has passed).

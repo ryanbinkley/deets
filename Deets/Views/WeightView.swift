@@ -162,11 +162,18 @@ private func percent(_ v: Double) -> String {
     return r == r.rounded() ? "\(Int(r))%" : String(format: "%.1f%%", r)
 }
 
+/// "75%" for a most-days plan's share.
+private func sharePercent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+
 /// "Plan: 178 lb by Jun 1, 2027 · body fat 20% or lower"
 private func planSummary(_ plan: WeightPlan, unit: WeightUnit) -> String {
-    let weight = plan.kind == .byDate
-        ? "\(unit.goal(plan.goal)) \(unit.rawValue) by \(plan.end.withYear)"
-        : "stay at or under \(unit.goal(plan.goal)) \(unit.rawValue)"
+    let goal = "\(unit.goal(plan.goal)) \(unit.rawValue)"
+    let weight: String
+    switch plan.kind {
+    case .byDate: weight = "\(goal) by \(plan.end.withYear)"
+    case .stay: weight = "stay at or under \(goal)"
+    case .mostDays: weight = "\(goal) or under on \(sharePercent(plan.daysShare)) of days"
+    }
     return "Plan: \(weight)" + (plan.bodyFat.map { " · body fat \(percent($0)) or lower" } ?? "")
 }
 
@@ -392,6 +399,13 @@ private struct WeighInsPage: View {
             return ("", parts.joined(separator: " · "), false)
         }
         guard let plan else { return ("", fatValue.map { "Body fat \($0)" } ?? "", false) }
+        if plan.kind == .mostDays {
+            // "23 of 28 days at or under 179 lb · last 30 days", marigold when that's the plan's share.
+            let d = plan.daysAtOrUnder(log, from: today.adding(days: -29), through: today)
+            guard d.counted > 0 else { return ("", "No weigh-ins in the last 30 days", false) }
+            return ("\(d.met) of \(d.counted) days at or under \(unit.goal(plan.goal)) \(unit.rawValue)", " · last 30 days",
+                    plan.meetsShare(met: d.met, counted: d.counted) ?? false)
+        }
         let margin = plan.margin(latest.kg, on: latest.day)
         let side = latest.kg <= plan.pace(on: latest.day) ? "under" : "over"
         let what = plan.kind == .stay || latest.day >= plan.end
@@ -511,8 +525,10 @@ private struct WeighInDetail: View {
             .accessibilityElement(children: .combine)
             Hairline().padding(.top, 10)
             HStack(alignment: .top, spacing: 12) {
-                cell("Week of \(weekStart.shortTitle)", week.value.map { unit.number($0) } ?? "—", count(week.count), Theme.ink)
-                cell(monthLong[day.month - 1], month.value.map { unit.number($0) } ?? "—", count(month.count), Theme.ink)
+                cell("Week of \(weekStart.shortTitle)", week.value.map { unit.number($0) } ?? "—",
+                     sub(weekStart, weekStart.adding(days: 6), count: week.count), Theme.ink)
+                cell(monthLong[day.month - 1], month.value.map { unit.number($0) } ?? "—",
+                     sub(day.monthStart, day.monthEnd, count: month.count), Theme.ink)
                 cell(String(day.year), change.map { unit.change($0) } ?? "—",
                      firstInYear.map { "since \(monthLong[$0.day.month - 1])" } ?? "",
                      change.map { isGood($0, plan: plan) ? Theme.weight : Theme.ink } ?? Theme.ink)
@@ -526,6 +542,13 @@ private struct WeighInDetail: View {
     }
 
     private func count(_ n: Int) -> String { n == 0 ? "no weigh-ins" : "\(n) weigh-in\(n == 1 ? "" : "s")" }
+
+    /// The weigh-ins, or on a most-days plan, how many of those days were at or under the goal.
+    private func sub(_ from: Day, _ through: Day, count n: Int) -> String {
+        guard let plan, plan.kind == .mostDays, n > 0 else { return count(n) }
+        let d = plan.daysAtOrUnder(log, from: from, through: through)
+        return "\(d.met) of \(d.counted) on plan"
+    }
 
     private func cell(_ title: String, _ value: String, _ sub: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -767,7 +790,11 @@ private struct WeightTrendPage: View {
         let goal = "\(unit.goal(plan.goal)) \(unit.rawValue)"
         let what: String
         if isWeight {
-            what = plan.kind == .byDate ? "\(goal) by \(plan.end.shortTitle)" : "at or under \(goal)"
+            switch plan.kind {
+            case .byDate: what = "\(goal) by \(plan.end.shortTitle)"
+            case .stay: what = "at or under \(goal)"
+            case .mostDays: what = "\(goal) on \(sharePercent(plan.daysShare)) of days"
+            }
         } else {
             what = "\(percent(plan.bodyFat ?? 0)) or lower"
         }
@@ -1049,11 +1076,28 @@ struct WeightPlanView: View {
             }
             .padding(.top, 2)
 
-            HStack(spacing: 6) {
-                kindChip("Reach it by a date", .byDate)
-                kindChip("Stay at or under it", .stay)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    kindChip("Reach it by a date", .byDate)
+                    kindChip("Stay at or under it", .stay)
+                }
+                kindChip("At or under it most days", .mostDays)
             }
             .padding(.top, 6)
+
+            if plan.kind == .mostDays {
+                HStack {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("on").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                        Text(sharePercent(plan.daysShare)).font(.system(size: 22, weight: .ultraLight)).foregroundStyle(Theme.ink)
+                        Text("of days").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    stepButton("−", "Share of days: lower") { moveShare(-1) }
+                    stepButton("+", "Share of days: raise") { moveShare(1) }
+                }
+                .padding(.top, 4)
+            }
 
             if plan.kind == .byDate {
                 HStack {
@@ -1133,6 +1177,10 @@ struct WeightPlanView: View {
     }
 
     private func summary(now: Double) -> (lead: String, tail: String, good: Bool) {
+        if plan.kind == .mostDays {
+            return ("At or under \(unit.goal(plan.goal)) \(unit.rawValue) on \(sharePercent(plan.daysShare)) of days",
+                    " · each day’s first weigh-in counts", false)
+        }
         guard plan.kind == .byDate else {
             return ("Stay at or under \(unit.goal(plan.goal)) \(unit.rawValue)", " · each weigh-in is checked against it", false)
         }
@@ -1152,6 +1200,11 @@ struct WeightPlanView: View {
     private func recentWeight() -> String {
         let last30 = log.average(.weight, from: today.adding(days: -29), through: today)
         guard let avg = last30.value else { return "No weigh-ins in the last 30 days." }
+        if plan.kind == .mostDays {
+            let d = plan.daysAtOrUnder(log, from: today.adding(days: -29), through: today)
+            let share = Int((Double(d.met) / Double(max(1, d.counted)) * 100).rounded())
+            return "Last 30 days: \(d.met) of \(d.counted) days at or under \(unit.goal(plan.goal)) \(unit.rawValue) (\(share)%)"
+        }
         if plan.kind == .stay {
             let under = log.between(today.adding(days: -29), today).filter { $0.kg <= plan.goal + 1e-9 }.count
             return "Last 30 days: \(under) of \(last30.count) weigh-ins at or under \(unit.goal(plan.goal)) \(unit.rawValue)"
@@ -1172,6 +1225,12 @@ struct WeightPlanView: View {
     private func moveGoal(_ steps: Double) {
         let shown = (unit.value(plan.goal) / unit.step).rounded() + steps
         plan.goal = unit.kg(min(max(shown * unit.step, unit == .lb ? 70 : 30), unit == .lb ? 500 : 230))
+    }
+
+    /// Five points of the share at a time, from 50% to 95%.
+    private func moveShare(_ steps: Double) {
+        let next = ((plan.daysShare + steps * 0.05) * 20).rounded() / 20
+        plan.share = min(max(next, WeightPlan.shareRange.lowerBound), WeightPlan.shareRange.upperBound)
     }
 
     private func moveEnd(_ months: Int) {

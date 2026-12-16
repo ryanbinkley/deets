@@ -155,6 +155,11 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
             sleep(1)
             snap("61-weight-plan")
+            // A most-days plan: at or under 185 lb on 75% of days.
+            app.buttons["At or under it most days"].tap()
+            for _ in 0..<6 { app.buttons["Goal weight: raise"].tap() }
+            sleep(1)
+            snap("61a-weight-plan-most-days")
             app.buttons["Save"].tap()
             sleep(1)
         }
