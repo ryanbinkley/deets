@@ -1,7 +1,7 @@
 import Foundation
 import DeetsCore
 
-/// Sleep and weight kept on this iPhone between launches, so their sections open straight away and
+/// Sleep, weight and activity kept on this iPhone between launches, so their sections open straight away and
 /// only what's new is fetched. The files are locked while the iPhone is locked, left out of iCloud
 /// backups (and so never leave the phone), and the Oura copy is deleted when Oura is disconnected.
 enum SleepCache {
@@ -10,6 +10,9 @@ enum SleepCache {
     /// Weigh-ins from Apple Health, in their own folder.
     static let weight = "health-weight.json"
     static let weightFolder = "Weight"
+    /// Activity days from Apple Health, in their own folder.
+    static let activity = "health-activity.json"
+    static let activityFolder = "Activity"
 
     private static func folder(_ name: String) -> URL? {
         guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,

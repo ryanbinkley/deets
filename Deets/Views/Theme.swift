@@ -9,6 +9,8 @@ enum Theme {
     static let meditate = Color(light: 0x8A4DFF, dark: 0x8A4DFF)    // violet
     static let sleep = Color(light: 0x2F6BFF, dark: 0x2F6BFF)       // cobalt
     static let move = Color(light: 0x0FA855, dark: 0x1FD173)        // green, deeper on white
+    /// Activity's green for small text: deeper still on white, so it reads.
+    static let moveText = Color(light: 0x0A8040, dark: 0x1FD173)
     static let weight = Color(light: 0xF0A000, dark: 0xFFB627)      // marigold, deeper on white
     static let ink = Color(light: 0x111111, dark: 0xF2F2F2)
     static let muted = Color(light: 0x6B6B6B, dark: 0x9A9A9A)

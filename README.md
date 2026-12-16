@@ -34,6 +34,16 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   the Oura account; see `docs/OURA_SETUP.md`. Read only. A copy stays on the iPhone so Sleep opens at
   once and only new nights are fetched: locked while the phone is locked, left out of iCloud backups,
   and the Oura part deleted when Oura is disconnected.
+- **Activity**: from Apple Health, where the Apple Watch writes it. **Days** is a year of green
+  dots, one per active day: a strength workout, 10,000 steps or more, or going over 150 bpm. A dot
+  is bigger for a harder day: the effort you rated the workout on the Watch (iOS 18 and later), more
+  steps, or a higher top heart rate. Above them: active days this year, this week against the plans,
+  and the picked day's strength minutes, steps and top heart rate. **Trend** has three weekly plans
+  (3 strength sessions, 60,000 steps on average, 8 times over 150 bpm) with the same period buttons:
+  **Week** and **Month** are the running total a day at a time against the pace to the period's
+  number, **Year** a bar a finished week and **All time** a bar a finished month (a week's worth on
+  average). **Plans** sets the numbers, the heart rate and the active-day steps. Read only; a copy
+  stays on the iPhone like Sleep's. Pull either page down to read Apple Health again.
 - **Weight**: weight and body fat from Apple Health (Withings Health Mate, or any scale, writes
   there). **Weigh-ins** is a year of marigold dots, one per weigh-in, bigger for heavier days across
   your usual range (tap the legend to set it), with each month's average; **Trend** is weight and
@@ -43,8 +53,8 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   Weigh-ins shows the last 30 days against it), and body fat to stay at or under. Read only; a copy stays on the iPhone
   like Sleep's. A note shows when nothing new has come from Health for a few days.
 - **Sections** each have a color, a step off the primaries: drinks tangerine `#FF4D1A`, meditation
-  violet `#8A4DFF`, sleep cobalt `#2F6BFF`, weight marigold `#F0A000` (`#FFB627` dark), and for
-  later workouts green `#0FA855` (`#1FD173` dark).
+  violet `#8A4DFF`, sleep cobalt `#2F6BFF`, activity green `#0FA855` (`#1FD173` dark; `#0A8040` for
+  small text on white), weight marigold `#F0A000` (`#FFB627` dark).
 - **Settings**: make a new plan, the year's plan, units, DrinkControl import, CSV export.
 - Data stays on the phone and syncs through your own iCloud (SwiftData + CloudKit). No account. The
   only server is the optional Oura sign-in helper (`server/oura`), which handles sign-in and sees no data.
@@ -85,6 +95,14 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
   least 10 lb (5 kg) across.
 - **Weight trend line**: the least-squares straight line through the stretch's weigh-ins, drawn from
   the first to the last; its slope is shown a week (Week, Month) or a month (longer stretches).
+- **Times over 150**: each time the heart rate goes over the plan's number counts once, however long
+  it stays there; readings over it less than a minute apart are the same time. Only readings over
+  it are read from Health, a month at a time. The max heart rate plan counts from the week Activity
+  was first opened, since older data won't have it; earlier weeks show grey and aren't held to it.
+- **Activity days**: steps are Health's daily total (iPhone and Watch counted once); strength is
+  traditional and functional strength workouts, on the day they start. An effort score belongs to
+  the workout it overlaps, or one that ended up to three hours before it; a rating beats the
+  Watch's estimate. Weeks run Monday to Sunday.
 - **Step plans wait for you**: a week that goes over holds the plan where it is for another week.
 - **Year to date** counts finished days, plus today once something is logged today.
 - **Projection** = year to date + the last 13 weeks' daily average × the days left.

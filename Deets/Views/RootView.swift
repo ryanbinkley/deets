@@ -7,15 +7,16 @@ enum AppTab: String, CaseIterable {
     case today = "Today", history = "History", trends = "Trends"
 }
 
-/// The sections along the bottom, each with its own color. More to come (workouts).
+/// The sections along the bottom, each with its own color.
 enum AppSection: String, CaseIterable {
-    case drinks = "Drinks", meditate = "Meditate", sleep = "Sleep", weight = "Weight"
+    case drinks = "Drinks", meditate = "Meditate", sleep = "Sleep", activity = "Activity", weight = "Weight"
 
     var color: Color {
         switch self {
         case .drinks: return Theme.accent
         case .meditate: return Theme.meditate
         case .sleep: return Theme.sleep
+        case .activity: return Theme.move
         case .weight: return Theme.weight
         }
     }
@@ -40,6 +41,7 @@ struct RootView: View {
     @AppStorage("onboarded") private var onboarded = false
     @AppStorage("showMeditation") private var showMeditation = true
     @AppStorage("showSleep") private var showSleep = true
+    @AppStorage("showActivity") private var showActivity = true
     @AppStorage("showWeight") private var showWeight = true
 
     @State private var section: AppSection = .drinks
@@ -60,7 +62,8 @@ struct RootView: View {
 
     private var sections: [AppSection] {
         AppSection.allCases.filter {
-            ($0 != .meditate || showMeditation) && ($0 != .sleep || showSleep) && ($0 != .weight || showWeight)
+            ($0 != .meditate || showMeditation) && ($0 != .sleep || showSleep) && ($0 != .activity || showActivity)
+                && ($0 != .weight || showWeight)
         }
     }
 
@@ -71,6 +74,7 @@ struct RootView: View {
                 case .drinks: drinks
                 case .meditate: MeditationView()
                 case .sleep: SleepView()
+                case .activity: ActivityView()
                 case .weight: WeightView()
                 }
             }
@@ -86,6 +90,9 @@ struct RootView: View {
         }
         .onChange(of: showSleep) { _, on in
             if !on && section == .sleep { section = .drinks }
+        }
+        .onChange(of: showActivity) { _, on in
+            if !on && section == .activity { section = .drinks }
         }
         .onChange(of: showWeight) { _, on in
             if !on && section == .weight { section = .drinks }
@@ -122,8 +129,9 @@ struct RootView: View {
             if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
-            // Start reading sleep and weight now, so they're there when their sections are opened.
+            // Start reading sleep, activity and weight now, so they're there when their sections are opened.
             if showSleep { Task { await SleepData.refresh() } }
+            if showActivity { Task { await ActivityHealth.shared.refresh() } }
             if showWeight { Task { await WeightHealth.shared.refresh() } }
             // Shared first launches that couldn't be sent yet (testing builds only).
             Task { await TesterUploads.shared.flush() }
@@ -140,6 +148,7 @@ struct RootView: View {
             if phase == .active {
                 refreshSystemHooks()
                 if showSleep { Task { await SleepData.refresh() } }
+                if showActivity { Task { await ActivityHealth.shared.refresh() } }
                 if showWeight { Task { await WeightHealth.shared.refresh() } }
             }
         }

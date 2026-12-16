@@ -42,7 +42,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [remote-notification]
-        NSHealthShareUsageDescription: Deets reads your meditation sessions, sleep, heart rate, weight and body fat from Apple Health to show your progress. They stay on your iPhone.
+        NSHealthShareUsageDescription: Deets reads your meditation sessions, sleep, workouts, steps, heart rate, weight and body fat from Apple Health to show your progress. They stay on your iPhone.
         NSHealthUpdateUsageDescription: Deets doesn’t save anything to Apple Health; it only reads.
         # Keep the approved look when built with the iOS 26 SDK (no Liquid Glass bars for now).
         UIDesignRequiresCompatibility: true

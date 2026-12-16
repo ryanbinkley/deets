@@ -142,6 +142,58 @@ extension DemoData {
     }
 }
 
+extension DemoData {
+    /// When the made-up you started going for max heart rate: nine weeks before this one.
+    static func activityStart(today: Day) -> Day { today.weekStart.adding(days: -63) }
+
+    /// Made-up Apple Watch days since two Januaries ago: strength mostly Monday, Wednesday and
+    /// Friday (more regular over time, an effort rated for most from the second autumn on), steps
+    /// drifting up with weekend walks, and intervals over 150 on Tuesday, Thursday and Saturday since
+    /// `activityStart`.
+    static func activity(today: Day) -> [ActivityDay] {
+        var rng = SplitMix64(seed: 2611)
+        func gauss() -> Double {
+            var s = 0.0
+            for _ in 0..<6 { s += rng.next() }
+            return (s - 3) / 0.7071
+        }
+        let first = Day(year: today.year - 2, month: 1, day: 1)
+        let count = first.days(to: today)
+        let rated = Day(year: today.year - 2, month: 9, day: 16)
+        let hrStart = activityStart(today: today)
+        var out: [ActivityDay] = []
+        for i in 0...count {
+            let day = first.adding(days: i)
+            let wd = day.weekday   // 1 Sunday … 7 Saturday
+            let t = Double(i) / Double(max(1, count))
+            let r = (0..<9).map { _ in rng.next() }
+            let g1 = gauss(), g2 = gauss(), g3 = gauss()
+            let liftDay = wd == 2 || wd == 4 || wd == 6
+            let lifted = r[0] < (liftDay ? 0.6 + 0.22 * t : 0.05)
+            let effort: Double? = lifted && day >= rated && r[1] < 0.9 ? min(10, max(3, (6.2 + g1 * 1.5).rounded())) : nil
+            var steps = 5_600 + 1_800 * t + g2 * 2_300 + (wd == 1 || wd == 7 ? 1_500 : 0)
+            if r[3] < 0.12 { steps += 6_000 + r[4] * 8_000 }
+            if r[5] < 0.04 { steps *= 0.45 }
+            steps = max(1_200, (steps / 10).rounded() * 10)
+            let intervalDay = wd == 3 || wd == 5 || wd == 7
+            let intervals = day >= hrStart ? intervalDay && r[6] < 0.82 : r[6] < 0.025
+            var top = (119 + g3 * 8 + (lifted ? 17 : 0)).rounded()
+            var times = top > 150 ? 1 : 0
+            if intervals {
+                top = 155 + (r[7] * 17).rounded()
+                times = 2 + Int(r[8] * 4)
+            }
+            var start = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day,
+                                                                   hour: 17, minute: 40)) ?? day.date
+            if wd == 7 || wd == 1 { start = start.addingTimeInterval(-7 * 3600) }
+            let session = StrengthSession(start: start, minutes: (38 + r[2] * 24).rounded(), effort: effort)
+            out.append(ActivityDay(day: day, steps: steps, maxHeartRate: top, timesOver: times,
+                                   strength: lifted ? [session] : []))
+        }
+        return out
+    }
+}
+
 /// Small deterministic random generator so demo data is the same every run.
 struct SplitMix64 {
     private var state: UInt64

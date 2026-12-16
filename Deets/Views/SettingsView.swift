@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage("showWHO") private var showWHO = true
     @AppStorage("showMeditation") private var showMeditation = true
     @AppStorage("showSleep") private var showSleep = true
+    @AppStorage("showActivity") private var showActivity = true
     @AppStorage("showWeight") private var showWeight = true
     @Environment(\.webAuthenticationSession) private var webAuth
     @ObservedObject private var oura = OuraLink.shared
@@ -168,11 +169,14 @@ struct SettingsView: View {
                     row("Sleep") {
                         Toggle("Sleep", isOn: $showSleep).labelsHidden().tint(Theme.ink)
                     }
+                    row("Activity") {
+                        Toggle("Activity", isOn: $showActivity).labelsHidden().tint(Theme.ink)
+                    }
                     row("Weight") {
                         Toggle("Weight", isOn: $showWeight).labelsHidden().tint(Theme.ink)
                     }
                 }
-                Text("Meditation, Sleep and Weight read from Apple Health. What they read stays on your iPhone and isn’t copied to iCloud.")
+                Text("Meditation, Sleep, Activity and Weight read from Apple Health. What they read stays on your iPhone and isn’t copied to iCloud.")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -160,6 +160,33 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         snap("55-sleep-trend-month")
 
+        // Activity, from (made-up) Apple Watch days in Apple Health: a year of active days, the trend
+        // against the three plans by year, week, month and all time, then the plans.
+        app.buttons["Activity"].tap()
+        XCTAssertTrue(app.buttons["Trend"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("56-activity-days")
+        app.buttons["Trend"].tap()
+        XCTAssertTrue(app.buttons["Year"].waitForExistence(timeout: 5))
+        app.buttons["Year"].tap()
+        sleep(1)
+        snap("57-activity-trend-year")
+        app.buttons["Week"].tap()
+        sleep(1)
+        snap("57a-activity-trend-week")
+        app.buttons["Month"].tap()
+        sleep(1)
+        snap("57b-activity-trend-month")
+        app.buttons["All time"].tap()
+        sleep(1)
+        snap("57c-activity-trend-all-time")
+        app.buttons["Plans"].tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("58-activity-plans")
+        app.buttons["Cancel"].tap()
+        sleep(1)
+
         // Weight, from (made-up) Withings weigh-ins in Apple Health: the plan first, then the year of
         // weigh-ins against it and the weekly trend.
         app.buttons["Weight"].tap()
