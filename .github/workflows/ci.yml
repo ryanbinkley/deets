@@ -27,9 +27,10 @@ jobs:
   core:
     name: Core tests (Linux)
     runs-on: ubuntu-latest
-    container: swift:6.0
+    # Swift comes installed on GitHub's Ubuntu machines, so there's no Docker Hub pull to be refused.
     steps:
       - uses: actions/checkout@v4
+      - run: swift --version
       - run: swift test --package-path DeetsCore
 
   ios:
