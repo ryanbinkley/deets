@@ -4,11 +4,16 @@ import DeetsCore
 
 /// The pages inside Sleep.
 enum SleepPage: String, CaseIterable {
-    case nights = "Nights", year = "This Year", all = "All Time"
+    case nights = "Nights", trend = "Trend"
 }
 
-/// Sleep against four plans: a year of nights by sleep score, each week of this year, and each
-/// month since the first night. Numbers come from Apple Health and, when connected, the Oura
+/// The periods on Sleep's Trend page, picked with the same buttons as Weight's.
+enum SleepRange: String, CaseIterable {
+    case week = "Week", month = "Month", year = "Year", all = "All time"
+}
+
+/// Sleep against four plans: a year of nights by sleep score, and the trend over the last week or
+/// month (a bar a night), this year (a bar a week) or all time (a bar a month). Numbers come from Apple Health and, when connected, the Oura
 /// account. Last night's details stay in the Oura app: Deets is for progress over time.
 struct SleepView: View {
     @ObservedObject private var health = SleepHealth.shared
@@ -16,9 +21,12 @@ struct SleepView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("sleepPlans.v2") private var plansJSON = ""
 
+    @AppStorage("sleepTrendRange") private var rangeRaw = SleepRange.year.rawValue
     @State private var page: SleepPage = .nights
     @State private var year = AppClock.today.year
     @State private var editingPlans = false
+
+    private var range: SleepRange { SleepRange(rawValue: rangeRaw) ?? .year }
 
     private var savedPlans: SleepPlans? {
         guard !plansJSON.isEmpty, let data = plansJSON.data(using: .utf8) else { return nil }
@@ -55,11 +63,9 @@ struct SleepView: View {
                     SleepNightsPage(all: all, plan: plans[.score], year: year, today: today, loaded: health.loaded,
                                     waitingForOura: oura.isConnected && !oura.fetchedOnce, onPlans: { editingPlans = true })
                         .tag(SleepPage.nights)
-                    SleepWeeksPage(all: all, plans: plans, today: today, onPlans: { editingPlans = true })
-                        .tag(SleepPage.year)
-                    SleepMonthsPage(all: all, plans: plans, today: today, loaded: health.loaded,
-                                    onPlans: { editingPlans = true })
-                        .tag(SleepPage.all)
+                    SleepTrendPage(all: all, plans: plans, today: today, loaded: health.loaded, range: range,
+                                   pick: { (r: SleepRange) in rangeRaw = r.rawValue }, onPlans: { editingPlans = true })
+                        .tag(SleepPage.trend)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
@@ -95,17 +101,11 @@ struct SleepView: View {
                 }
                 .minimumScaleFactor(0.85)
                 Spacer(minLength: 6)
-                switch page {
-                case .nights:
+                if page == .nights {
                     YearPicker(year: $year, first: min(all.first?.year ?? today.year, today.year), last: today.year,
                                chevronWidth: 32)
-                case .year:
-                    Text(String(SleepWeeksPage.shownYear(today: today)))
-                        .font(.system(size: 15, weight: .light))
-                        .foregroundStyle(Theme.muted)
-                case .all:
-                    let first = min(all.first?.year ?? today.year, today.year)
-                    Text(first == today.year ? String(first) : "\(String(first))–\(String(today.year))")
+                } else {
+                    Text(periodText(all, today: today))
                         .font(.system(size: 15, weight: .light))
                         .foregroundStyle(Theme.muted)
                 }
@@ -113,6 +113,22 @@ struct SleepView: View {
                 Text("Sleep").font(.system(size: 17, weight: .semibold))
                 Spacer()
             }
+        }
+    }
+
+    /// What the Trend page covers: "Dec 9–15", "Nov 16 – Dec 15", "2026" or "2023–2026".
+    private func periodText(_ all: SleepNights, today: Day) -> String {
+        let last = today.adding(days: -1)
+        switch range {
+        case .week, .month:
+            let first = last.adding(days: range == .week ? -6 : -29)
+            if first.month == last.month { return "\(first.shortTitle)–\(last.day)" }
+            return "\(first.shortTitle) – \(last.shortTitle)"
+        case .year:
+            return String(SleepWeeksPage.shownYear(today: today))
+        case .all:
+            let first = min(all.first?.year ?? today.year, today.year)
+            return first == today.year ? String(first) : "\(String(first))–\(String(today.year))"
         }
     }
 
@@ -686,6 +702,113 @@ private struct ScrubArea: ViewModifier {
     }
 }
 
+// MARK: - Trend
+
+/// The period buttons, then the charts for the picked period.
+private struct SleepTrendPage: View {
+    let all: SleepNights
+    let plans: SleepPlans
+    let today: Day
+    let loaded: Bool
+    let range: SleepRange
+    let pick: (SleepRange) -> Void
+    let onPlans: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PeriodChips(items: SleepRange.allCases, selected: range,
+                        title: { (r: SleepRange) -> String in r.rawValue }, pick: pick)
+                .padding(.horizontal, 24)
+            switch range {
+            case .week:
+                SleepNightlyPage(all: all, plans: plans, today: today, count: 7, onPlans: onPlans)
+            case .month:
+                SleepNightlyPage(all: all, plans: plans, today: today, count: 30, onPlans: onPlans)
+            case .year:
+                SleepWeeksPage(all: all, plans: plans, today: today, onPlans: onPlans)
+            case .all:
+                SleepMonthsPage(all: all, plans: plans, today: today, loaded: loaded, onPlans: onPlans)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// The last 7 or 30 nights, a bar a night, one chart per plan.
+private struct SleepNightlyPage: View {
+    let all: SleepNights
+    let plans: SleepPlans
+    let today: Day
+    let count: Int
+    let onPlans: () -> Void
+
+    @State private var picked: Int?
+
+    var body: some View {
+        let last = today.adding(days: -1)
+        let nights: [Day] = (0..<count).map { (i: Int) -> Day in last.adding(days: i - count + 1) }
+        let night: Day? = picked.flatMap { $0 < nights.count ? nights[$0] : nil }
+
+        VStack(alignment: .leading, spacing: 0) {
+            PeriodHeader(title: night.map { "\($0.weekdayName), \($0.shortTitle) night" } ?? "Last \(count) nights",
+                         picked: night != nil, clear: { picked = nil }, onPlans: onPlans)
+            ChartKey(unit: "night")
+            VStack(spacing: 14) {
+                ForEach(SleepMetric.allCases, id: \.self) { m in
+                    block(m, nights: nights, night: night)
+                }
+            }
+            .padding(.top, 12)
+            .modifier(ScrubArea(slots: count, count: count, picked: $picked))
+            AxisLabels(labels: axis(nights))
+                .padding(.top, 4)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// A week: each night's initial. A month: each Monday's date.
+    private func axis(_ nights: [Day]) -> [(text: String, center: Double)] {
+        var out: [(text: String, center: Double)] = []
+        for (i, d) in nights.enumerated() {
+            let center = (Double(i) + 0.5) / Double(nights.count)
+            if nights.count <= 7 {
+                out.append((text: d.initial, center: center))
+            } else if d.weekday == 2 && center > 0.06 && center < 0.94 {
+                out.append((text: d.shortTitle, center: center))
+            }
+        }
+        return out
+    }
+
+    /// One plan's nightly bars, with the period's average and nights on plan, or the picked night's.
+    private func block(_ m: SleepMetric, nights: [Day], night: Day?) -> PlanBlock {
+        let plan = plans[m]
+        let bars: [SleepStretch] = nights.map { all.stretch(plan, from: $0, through: $0) }
+        let whole = all.stretch(plan, from: nights[0], through: nights[nights.count - 1])
+        let shown = night.map { all.stretch(plan, from: $0, through: $0) } ?? whole
+        let lead: String
+        let tail: String
+        if shown.counted == 0 {
+            lead = ""
+            tail = night == nil ? "no nights" : "no number"
+        } else if night == nil {
+            lead = "\(shown.met) of \(shown.counted)"
+            tail = " nights on plan"
+        } else {
+            lead = shown.met > 0 ? "On plan" : ""
+            tail = shown.met > 0 ? "" : "Not on plan"
+        }
+        let soFar = whole.counted == 0 ? "No nights yet." : "On plan \(whole.met) of \(whole.counted) nights."
+        let label = "\(m.name), the last \(nights.count) nights against a plan of \(plan.text). \(soFar)"
+        return PlanBlock(plan: plan, slots: nights.count, bars: bars, selected: night == nil ? nil : picked,
+                         value: shown.average.map { m.format($0) } ?? "—", shareLead: lead, shareTail: tail,
+                         onPlan: shown.isOnPlan == true, label: label)
+    }
+}
+
 // MARK: - This Year
 
 /// Each finished week of this year, one chart per plan. The week in progress isn't drawn: this is
@@ -778,7 +901,7 @@ private struct SleepMonthsPage: View {
                 if all.isEmpty {
                     if loaded { NoSleepYet() } else { Getting(text: "Getting your sleep…") }
                 } else {
-                    muted("All Time fills in once your first full month of sleep is over.", size: 15).padding(.top, 12)
+                    muted("All time fills in once your first full month of sleep is over.", size: 15).padding(.top, 12)
                 }
             } else {
                 chart(months)

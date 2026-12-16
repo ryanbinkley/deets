@@ -597,26 +597,8 @@ private struct WeightTrendPage: View {
         let shown = picked.flatMap { d in series.first(where: { $0.day == d }) } ?? series.last
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                ForEach(ranges, id: \.self) { r in
-                    Button { rangeRaw = r.rawValue; picked = nil } label: {
-                        Text(r.rawValue)
-                            .font(.system(size: 13, weight: r == current ? .medium : .regular))
-                            .foregroundStyle(r == current ? Theme.paper : Theme.ink)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 11)
-                            .frame(height: 32)
-                            .background(Capsule().fill(r == current ? Theme.ink : Color.clear))
-                            .overlay(Capsule().stroke(r == current ? Theme.ink : Theme.line, lineWidth: 1))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(r == current ? .isSelected : [])
-                }
-                Spacer(minLength: 0)
-            }
+            PeriodChips(items: ranges, selected: current, title: { (r: WeightRange) -> String in r.rawValue },
+                        pick: { (r: WeightRange) in rangeRaw = r.rawValue; picked = nil })
 
             if let shown {
                 HStack(spacing: 8) {

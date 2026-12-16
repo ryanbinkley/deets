@@ -24,8 +24,9 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   Settings → Sections hides it.
 - **Sleep**: progress against four plans (sleep score, deep + REM, efficiency and lowest heart
   rate), each with its own number and its own share of nights. **Nights** is a year of dots
-  sized by sleep score, blue at the plan or higher; **This Year** is weekly averages and **All Time**
-  monthly averages since the first night, finished weeks and months only. Heart rate's chart comes
+  sized by sleep score, blue at the plan or higher; **Trend** has the same period buttons as Weight:
+  **Week** and **Month** are a bar a night, **Year** weekly averages and **All time** monthly averages
+  since the first night (finished weeks and months only). Heart rate's chart comes
   last and hangs from the top, since lower is better: on every chart, above the dashed line is good. Nights come from Apple
   Health (Oura, Apple Watch or any sleep app); **Connect Oura** (optional) adds the sleep score from
   the Oura account; see `docs/OURA_SETUP.md`. Read only. A copy stays on the iPhone so Sleep opens at

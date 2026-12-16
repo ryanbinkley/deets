@@ -122,9 +122,9 @@ final class ScreenshotTests: XCTestCase {
         snap("43-meditation-swiped")
 
         // Sleep, from (made-up) Apple Health nights with Oura scores: a year of nights by score, the
-        // plans, then this year's weeks and every month against them.
+        // plans, then the trend by year, all time, week and month against them.
         app.buttons["Sleep"].tap()
-        XCTAssertTrue(app.buttons["This Year"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Trend"].waitForExistence(timeout: 5))
         sleep(1)
         snap("50-sleep-nights")
         let planLink = app.buttons["SleepPlanLink"]
@@ -136,12 +136,20 @@ final class ScreenshotTests: XCTestCase {
             app.buttons["Save"].tap()
             sleep(1)
         }
-        app.buttons["This Year"].tap()
+        app.buttons["Trend"].tap()
+        XCTAssertTrue(app.buttons["Year"].waitForExistence(timeout: 5))
+        app.buttons["Year"].tap()
         sleep(1)
-        snap("52-sleep-this-year")
-        app.buttons["All Time"].tap()
+        snap("52-sleep-trend-year")
+        app.buttons["All time"].tap()
         sleep(1)
-        snap("53-sleep-all-time")
+        snap("53-sleep-trend-all-time")
+        app.buttons["Week"].tap()
+        sleep(1)
+        snap("54-sleep-trend-week")
+        app.buttons["Month"].tap()
+        sleep(1)
+        snap("55-sleep-trend-month")
 
         // Weight, from (made-up) Withings weigh-ins in Apple Health: the plan first, then the year of
         // weigh-ins against it and the weekly trend.

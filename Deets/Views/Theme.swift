@@ -176,3 +176,39 @@ struct YearPicker: View {
             .frame(width: chevronWidth, height: 44)
     }
 }
+
+/// Week · Month · Year · All time: the row of period buttons on each section's trend page, the
+/// picked one filled. The same everywhere, so every section changes period the same way.
+struct PeriodChips<Item: Hashable>: View {
+    let items: [Item]
+    let selected: Item
+    let title: (Item) -> String
+    let pick: (Item) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(items, id: \.self) { item in
+                chip(item, on: item == selected)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chip(_ item: Item, on: Bool) -> some View {
+        Button { pick(item) } label: {
+            Text(title(item))
+                .font(.system(size: 13, weight: on ? .medium : .regular))
+                .foregroundStyle(on ? Theme.paper : Theme.ink)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(Capsule().fill(on ? Theme.ink : Color.clear))
+                .overlay(Capsule().stroke(on ? Theme.ink : Theme.line, lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
