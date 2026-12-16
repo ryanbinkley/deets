@@ -262,16 +262,25 @@ def main():
     key_pem = open(os.environ["KEY_PATH"]).read()
     bundle = os.environ["BUNDLE_ID"].strip()
     tmp = os.environ["RUNNER_TEMP"]
-    token = make_token(key_pem, os.environ["CLEAN_KEY_ID"], os.environ["CLEAN_ISSUER_ID"])
-
     key = derive_rsa_key(asc_key_secret(key_pem))
-    try:
-        cert_id, cert = find_or_create_certificate(token, key)
-        bundle_resource_id = bundle_id_resource(token, bundle)
-        ensure_capabilities(token, bundle_resource_id)
-        uuid, profile = recreate_profile(token, bundle_resource_id, cert_id)
-    except AppleError as e:
-        fail(f"App Store Connect refused a signing request ({e}).")
+    # Apple now and then answers 401 to a token it accepted a moment before. Every step here is safe
+    # to repeat (reuse the certificate, look up the App ID, replace the profile), so start over with a
+    # fresh token a couple of times before giving up.
+    for attempt in range(1, 4):
+        token = make_token(key_pem, os.environ["CLEAN_KEY_ID"], os.environ["CLEAN_ISSUER_ID"])
+        try:
+            cert_id, cert = find_or_create_certificate(token, key)
+            bundle_resource_id = bundle_id_resource(token, bundle)
+            ensure_capabilities(token, bundle_resource_id)
+            uuid, profile = recreate_profile(token, bundle_resource_id, cert_id)
+            break
+        except AppleError as e:
+            if e.code == 401 and attempt < 3:
+                print(f"App Store Connect said 401 ({e}); starting over with a new token ({attempt + 1} of 3).",
+                      flush=True)
+                time.sleep(20 * attempt)
+                continue
+            fail(f"App Store Connect refused a signing request ({e}).")
     print(f"Made the App Store profile '{PROFILE_NAME}' for {bundle}.")
 
     password = secrets.token_hex(16)
