@@ -534,7 +534,8 @@ public struct SleepNights: Sendable {
 
 /// The four things a sleep plan follows. Each has a number and a share of nights to meet it on.
 public enum SleepMetric: String, Codable, CaseIterable, Sendable {
-    case score, lowestHeartRate, deepRem, efficiency
+    /// In the order the charts and plans show them. Heart rate is last: its chart hangs from the top.
+    case score, deepRem, efficiency, lowestHeartRate
 
     public var name: String {
         switch self {

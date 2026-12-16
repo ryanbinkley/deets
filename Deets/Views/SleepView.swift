@@ -586,7 +586,9 @@ private struct PlanBlock: View {
 }
 
 /// Bars for one plan, the plan's dashed line and its number at the right. A bar is blue when its
-/// share of nights met the plan.
+/// share of nights met the plan. Where lower is better (heart rate), the bars hang from a line at
+/// the top, so a shorter bar is better and bars that end above the dashed line are on plan, the
+/// same as the other charts.
 private struct PlanBars: View {
     let plan: SleepPlan
     let slots: Int
@@ -600,11 +602,12 @@ private struct PlanBars: View {
         let scale = SleepBarScale(metric: plan.metric, values: bars.compactMap(\.average), plan: plan.target)
         Canvas { ctx, size in
             let plotWidth = size.width - Self.labelWidth
-            let base = size.height - 1
-            let top: CGFloat = 2
+            let hangs = !plan.metric.higherIsBetter
+            let base: CGFloat = hangs ? 1 : size.height - 1   // where the bars start
+            let far: CGFloat = hangs ? size.height - 2 : 2    // where the biggest value reaches
             let slot = plotWidth / CGFloat(max(1, slots))
             let barWidth = max(1, slot * 0.62)
-            func y(_ v: Double) -> CGFloat { base - CGFloat(scale.fraction(v)) * (base - top) }
+            func y(_ v: Double) -> CGFloat { base + CGFloat(scale.fraction(v)) * (far - base) }
             func line(_ a: CGPoint, _ b: CGPoint) -> Path {
                 var p = Path()
                 p.move(to: a)
@@ -612,25 +615,27 @@ private struct PlanBars: View {
                 return p
             }
             if let selected {
-                ctx.fill(Path(CGRect(x: CGFloat(selected) * slot, y: 0, width: slot, height: base)),
+                ctx.fill(Path(CGRect(x: CGFloat(selected) * slot, y: 0, width: slot, height: size.height)),
                          with: .color(Theme.line.opacity(0.8)))
             }
             for i in separators {
-                ctx.stroke(line(CGPoint(x: CGFloat(i) * slot, y: 0), CGPoint(x: CGFloat(i) * slot, y: base)),
+                ctx.stroke(line(CGPoint(x: CGFloat(i) * slot, y: 0), CGPoint(x: CGFloat(i) * slot, y: size.height)),
                            with: .color(Theme.line), lineWidth: 1)
             }
             var on = Path(), off = Path()
             for (i, b) in bars.enumerated() {
                 guard let average = b.average else { continue }
-                let barTop = y(average)
-                let rect = CGRect(x: CGFloat(i) * slot + (slot - barWidth) / 2, y: barTop, width: barWidth, height: max(1, base - barTop))
+                let end = y(average)
+                let rect = CGRect(x: CGFloat(i) * slot + (slot - barWidth) / 2, y: min(base, end),
+                                  width: barWidth, height: max(1, abs(end - base)))
                 if b.isOnPlan == true { on.addRect(rect) } else { off.addRect(rect) }
             }
             ctx.fill(off, with: .color(Theme.dot))
             ctx.fill(on, with: .color(Theme.sleep))
             let py = y(plan.target)
             ctx.stroke(line(CGPoint(x: 0, y: py), CGPoint(x: plotWidth, y: py)), with: .color(Theme.ink), style: Theme.planStroke)
-            ctx.stroke(line(CGPoint(x: 0, y: base + 0.5), CGPoint(x: plotWidth, y: base + 0.5)), with: .color(Theme.line), lineWidth: 1)
+            let baseLine: CGFloat = hangs ? base - 0.5 : base + 0.5
+            ctx.stroke(line(CGPoint(x: 0, y: baseLine), CGPoint(x: plotWidth, y: baseLine)), with: .color(Theme.line), lineWidth: 1)
             ctx.draw(Text(plan.metric.lineLabel(plan.target)).font(.system(size: 11)).foregroundStyle(Theme.ink),
                      at: CGPoint(x: plotWidth + 6, y: py), anchor: .leading)
         }
