@@ -99,6 +99,10 @@ No Mac is needed: GitHub's macOS runners build, test, sign and upload.
   it stays there; readings over it less than a minute apart are the same time. Only readings over
   it are read from Health, a month at a time. The max heart rate plan counts from the week Activity
   was first opened, since older data won't have it; earlier weeks show grey and aren't held to it.
+- **Rowing sprints**: until a heart rate monitor can tell, a rowing workout of 2 minutes or less
+  counts as one time over 150, through Jan 15, 2027 (Plans can turn it off, or on for another 30
+  days). A sprint with a reading over 150 within a minute of it isn't counted again; a day that
+  only a sprint made active gets a middle-sized dot.
 - **Activity days**: steps are Health's daily total (iPhone and Watch counted once); strength is
   traditional and functional strength workouts, on the day they start. An effort score belongs to
   the workout it overlaps, or one that ended up to three hours before it; a rating beats the

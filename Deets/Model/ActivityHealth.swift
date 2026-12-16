@@ -36,6 +36,8 @@ final class ActivityHealth: ObservableObject {
     private var fullReadAt: Date?
     /// The heart rate the times over were counted against; a new one means counting again.
     private var countedOver: Int?
+    /// What's kept on the phone from before rowing sprints were read is read again from the start.
+    private var cacheVersion = HealthActivityCache.currentVersion
     private var lastLoad: Date?
     private var running: Task<Void, Never>?
     private var restoring: Task<Void, Never>?
@@ -95,6 +97,7 @@ final class ActivityHealth: ObservableObject {
         readThrough = cache.readThrough
         fullReadAt = cache.fullReadAt
         countedOver = cache.heartRate
+        cacheVersion = cache.version ?? 1
         loaded = true
         access = .asked
         checked = true
@@ -116,7 +119,7 @@ final class ActivityHealth: ObservableObject {
     /// rate changes; otherwise from two weeks before the last read, since the Watch can sync late.
     private func read(over: Int, forceFull: Bool) async {
         let today = AppClock.today
-        let full = forceFull || readThrough == nil || countedOver != over
+        let full = forceFull || readThrough == nil || countedOver != over || cacheVersion != HealthActivityCache.currentVersion
             || Date().timeIntervalSince(fullReadAt ?? .distantPast) > 7 * 86_400
         let since = full ? Day(year: today.year - 5, month: 1, day: 1) : (readThrough ?? today).adding(days: -14)
         let from = Calendar.current.startOfDay(for: since.date)
@@ -125,9 +128,11 @@ final class ActivityHealth: ObservableObject {
         async let efforts = Self.efforts(store: store, from: from)
         async let daily = Self.daily(store: store, from: from)
         async let readings = Self.readingsOver(store: store, from: from, bpm: Double(over))
-        let (w, e, d, r) = await (workouts, efforts, daily, readings)
+        async let rows = Self.rowingSprints(store: store, from: from)
+        let (w, e, d, r, s) = await (workouts, efforts, daily, readings, rows)
         let built = await Task.detached(priority: .userInitiated) {
             ActivityDay.build(steps: d.steps, maxHeartRate: d.maxHeartRate, times: HeartRateTimes.count(r),
+                              sprints: HeartRateTimes.sprints(s, readings: r),
                               sessions: StrengthSession.withEfforts(w, e))
         }.value
         // Nothing read can mean no access as well as no data: keep what's on the phone then.
@@ -139,8 +144,12 @@ final class ActivityHealth: ObservableObject {
         loaded = true
         readThrough = today
         countedOver = over
-        if full { fullReadAt = Date() }
-        let cache = HealthActivityCache(days: days, readThrough: today, fullReadAt: fullReadAt ?? Date(), heartRate: over)
+        if full {
+            fullReadAt = Date()
+            cacheVersion = HealthActivityCache.currentVersion
+        }
+        let cache = HealthActivityCache(days: days, readThrough: today, fullReadAt: fullReadAt ?? Date(), heartRate: over,
+                                        version: cacheVersion)
         Task.detached(priority: .utility) {
             SleepCache.save(cache, as: SleepCache.activity, in: SleepCache.activityFolder)
         }
@@ -156,6 +165,18 @@ final class ActivityHealth: ObservableObject {
         let query = HKSampleQueryDescriptor(predicates: [.workout(predicate)], sortDescriptors: [SortDescriptor(\.startDate)])
         guard let found = try? await query.result(for: store) else { return [] }
         return found.map { StrengthSession(start: $0.startDate, minutes: $0.duration / 60) }
+    }
+
+    /// Rowing workouts of two minutes or less (sprints on the rower, from the Oura ring or anything
+    /// else that writes workouts), as their start and end.
+    nonisolated private static func rowingSprints(store: HKHealthStore, from: Date) async -> [DateInterval] {
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForWorkouts(with: .rowing), HKQuery.predicateForSamples(withStart: from, end: nil),
+        ])
+        let query = HKSampleQueryDescriptor(predicates: [.workout(predicate)], sortDescriptors: [SortDescriptor(\.startDate)])
+        guard let found = try? await query.result(for: store) else { return [] }
+        return found.filter { $0.duration > 0 && $0.duration <= HeartRateTimes.sprintLength }
+            .map { DateInterval(start: $0.startDate, duration: $0.duration) }
     }
 
     /// The effort scores you rated after workouts, and the Watch's estimates (iOS 18 and later).
@@ -283,6 +304,10 @@ struct HealthActivityCache: Codable, Sendable {
     var readThrough: Day
     var fullReadAt: Date
     var heartRate: Int
+    /// 2 once rowing sprints are read; nil (1) before.
+    var version: Int?
+
+    static let currentVersion = 2
 }
 
 /// Activity's plans, saved on this iPhone (they're settings, not health data).

@@ -154,6 +154,53 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(old.strengthPerWeek, 2)
         XCTAssertEqual(old.stepsPerWeek, 60_000)
         XCTAssertNil(old.since)
+        XCTAssertEqual(old.rowingUntil, ActivityPlans.rowingDefault)
+    }
+
+    func testShortRowingSprintsCountUnlessAReadingAlreadyDid() {
+        let d = monday
+        let sprint = { (h: Int, m: Int, seconds: Double) -> DateInterval in
+            DateInterval(start: self.at(d, h, m), duration: seconds)
+        }
+        let workouts = [
+            sprint(7, 0, 62),          // counts
+            sprint(7, 4, 58),          // counts
+            sprint(7, 10, 65),         // a reading over 150 during it already counted
+            sprint(7, 20, 600),        // a 10-minute row isn't a sprint
+            DateInterval(start: at(d.adding(days: 1), 6, 30), duration: 120),   // two minutes still counts
+        ]
+        let readings = [at(d, 7, 10, 30)]
+        let out = HeartRateTimes.sprints(workouts, readings: readings, calendar: utc)
+        XCTAssertEqual(out[d], 2)
+        XCTAssertEqual(out[d.adding(days: 1)], 1)
+
+        let days = ActivityDay.build(steps: [:], maxHeartRate: [d: 138], times: HeartRateTimes.count(readings, calendar: utc),
+                                     sprints: out, sessions: [], calendar: utc)
+        XCTAssertEqual(days[0].timesOver, 1)
+        XCTAssertEqual(days[0].sprints, 2)
+        XCTAssertEqual(days[1].sprints, 1)
+    }
+
+    func testSprintsCountUntilTheirDayAndThenStop() {
+        let d = monday
+        var plans = ActivityPlans(since: d)
+        plans.rowingUntil = d.adding(days: 1)
+        let log = ActivityLog(days: [
+            ActivityDay(day: d, maxHeartRate: 138, sprints: 3),
+            ActivityDay(day: d.adding(days: 1), maxHeartRate: 162, timesOver: 2, sprints: 1),
+            ActivityDay(day: d.adding(days: 2), maxHeartRate: 136, sprints: 4),
+        ])
+        XCTAssertEqual(log.total(.maxHeartRate, plans: plans, from: d, through: d.adding(days: 6)), 6)
+        XCTAssertTrue(ActivityDots.isActive(log.on(d)!, plans: plans))
+        XCTAssertFalse(ActivityDots.isActive(log.on(d.adding(days: 2))!, plans: plans))
+        // A sprint's heart rate isn't known: the middle-sized dot.
+        XCTAssertEqual(ActivityDots.level(log.on(d)!, plans: plans) ?? 0, 0.55, accuracy: 1e-9)
+        XCTAssertTrue(plans.countingSprints(today: d))
+        XCTAssertFalse(plans.countingSprints(today: d.adding(days: 2)))
+        plans.rowingUntil = ActivityPlans.rowingOff
+        XCTAssertEqual(log.total(.maxHeartRate, plans: plans, from: d, through: d.adding(days: 6)), 2)
+        // Plans saved before this start counting for the month.
+        XCTAssertEqual(ActivityPlans().rowingUntil, Day(year: 2027, month: 1, day: 15))
     }
 
     func testDaysCodableRoundTrip() throws {
@@ -161,5 +208,9 @@ final class ActivityTests: XCTestCase {
                             strength: [StrengthSession(start: at(monday, 18), minutes: 42, effort: 7)])
         let back = try JSONDecoder().decode([ActivityDay].self, from: JSONEncoder().encode([d]))
         XCTAssertEqual(back, [d])
+        // A day kept before sprints were counted.
+        let old = try JSONDecoder().decode(ActivityDay.self, from: Data(#"{"day":{"year":2026,"month":12,"day":7},"steps":900,"timesOver":1,"strength":[]}"#.utf8))
+        XCTAssertEqual(old.sprints, 0)
+        XCTAssertEqual(old.timesOver, 1)
     }
 }

@@ -148,8 +148,8 @@ extension DemoData {
 
     /// Made-up Apple Watch days since two Januaries ago: strength mostly Monday, Wednesday and
     /// Friday (more regular over time, an effort rated for most from the second autumn on), steps
-    /// drifting up with weekend walks, and intervals over 150 on Tuesday, Thursday and Saturday since
-    /// `activityStart`.
+    /// drifting up with weekend walks, intervals over 150 on Tuesday, Thursday and Saturday since
+    /// `activityStart`, and short rowing sprints on Mondays and Wednesdays in the last three weeks.
     static func activity(today: Day) -> [ActivityDay] {
         var rng = SplitMix64(seed: 2611)
         func gauss() -> Double {
@@ -183,12 +183,13 @@ extension DemoData {
                 top = 155 + (r[7] * 17).rounded()
                 times = 2 + Int(r[8] * 4)
             }
+            let rows = day >= today.adding(days: -20) && (wd == 2 || wd == 4) ? 2 + Int(r[4] * 3) : 0
             var start = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day,
                                                                    hour: 17, minute: 40)) ?? day.date
             if wd == 7 || wd == 1 { start = start.addingTimeInterval(-7 * 3600) }
             let session = StrengthSession(start: start, minutes: (38 + r[2] * 24).rounded(), effort: effort)
             out.append(ActivityDay(day: day, steps: steps, maxHeartRate: top, timesOver: times,
-                                   strength: lifted ? [session] : []))
+                                   sprints: rows, strength: lifted ? [session] : []))
         }
         return out
     }

@@ -437,7 +437,7 @@ private struct ActivityDayDetail: View {
         let d = entry ?? ActivityDay(day: day)
         let r = ActivityDots.reasons(d, plans: plans)
         let what: [String] = [r.strength ? "Strength" : "", r.steps ? "\(stepsShort(plans)) steps" : "",
-                              r.heartRate ? "Over \(plans.heartRate)" : ""].filter { !$0.isEmpty }
+                              r.heartRate ? heartWhat(d) : ""].filter { !$0.isEmpty }
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -479,7 +479,18 @@ private struct ActivityDayDetail: View {
         return "\(Format.whole(active - d.steps)) short"
     }
 
+    /// "Over 150", or "Rowing sprint" on a day only a counted sprint made active.
+    private func heartWhat(_ d: ActivityDay) -> String {
+        let over = d.timesOver > 0 || (d.maxHeartRate ?? 0) > Double(plans.heartRate)
+        return over || d.countedSprints(plans) == 0 ? "Over \(plans.heartRate)" : "Rowing sprint"
+    }
+
     private func heartSub(_ d: ActivityDay) -> String {
+        let rows = d.countedSprints(plans)
+        if rows > 0 {
+            if d.timesOver == 0 { return "\(rows) rowing sprint\(rows == 1 ? "" : "s")" }
+            return "\(d.times(plans)) times, \(rows) rowing"
+        }
         if d.timesOver > 0 { return "\(d.timesOver) time\(d.timesOver == 1 ? "" : "s") over \(plans.heartRate)" }
         guard let top = d.maxHeartRate else { return "no readings" }
         return top > Double(plans.heartRate) ? "over \(plans.heartRate)" : "not over \(plans.heartRate)"
@@ -611,7 +622,10 @@ private struct ActivityTrendPage: View {
     }
 
     private var footnote: String {
-        let each = "Each time your heart rate goes over \(plans.heartRate) counts once, however long it stays there."
+        let over = "Each time your heart rate goes over \(plans.heartRate) counts once, however long it stays there."
+        let rows = plans.countingSprints(today: today)
+            ? " Rowing sprints of 2 minutes or less count too, through \(plans.rowingUntil.shortTitle)." : ""
+        let each = over + rows
         guard let since = plans.since else { return each }
         return "\(each) Counted from \(since.weekdayName), \(since.shortTitle), when you started."
     }
@@ -767,7 +781,7 @@ private struct ActivityTrendPage: View {
         if let slot {
             let c = counts(m, slot)
             if running {
-                let own = log.on(slot.through).map { m.value($0) } ?? 0
+                let own = log.on(slot.through).map { (d: ActivityDay) -> Double in m.value(d, plans: plans) } ?? 0
                 let so = log.total(m, plans: plans, from: slot.from, through: slot.through)
                 let pace = target(slot.index)
                 lead = "that day"
@@ -1122,8 +1136,29 @@ struct ActivityPlansView: View {
                 historyLine("Counted from \(since.weekdayName), \(since.shortTitle)", "", good: false)
             }
             noteLine("Each time your heart rate goes over \(plans.heartRate) counts once, however long it stays there.")
+            rowingToggle
         }
         .padding(.top, 12)
+    }
+
+    /// Short rowing sprints stand in for a heart rate monitor for a while: on for 30 days from today.
+    private var rowingToggle: some View {
+        let on = plans.countingSprints(today: today)
+        let counting = Binding<Bool>(get: { on }, set: { (v: Bool) in
+            plans.rowingUntil = v ? today.adding(days: 30) : ActivityPlans.rowingOff
+        })
+        let note = on
+            ? "Rowing workouts of 2 minutes or less count as times over \(plans.heartRate) through \(plans.rowingUntil.weekdayName), \(plans.rowingUntil.shortTitle), until a heart rate monitor can tell. A sprint with a reading over \(plans.heartRate) counts once."
+            : "Turn on to count rowing workouts of 2 minutes or less as times over \(plans.heartRate) for the next 30 days."
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Count rowing sprints").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                Spacer(minLength: 4)
+                Toggle("Count rowing sprints", isOn: counting).labelsHidden().tint(Theme.move)
+            }
+            .frame(minHeight: 44)
+            noteLine(note)
+        }
     }
 
     private var activeRow: some View {
