@@ -532,7 +532,7 @@ public struct SleepNights: Sendable {
 
 // MARK: - Plans
 
-/// The four things a sleep plan follows. Each has a number and a share of nights to meet it on.
+/// The four things a sleep plan follows. Each has a number for the week's average to reach.
 public enum SleepMetric: String, Codable, CaseIterable, Sendable {
     /// In the order the charts and plans show them. Heart rate is last: its chart hangs from the top.
     case score, deepRem, efficiency, lowestHeartRate
@@ -633,44 +633,30 @@ public enum SleepMetric: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// A number to meet, and the share of nights to meet it on: "75 or higher on 75% of nights".
+/// A number for each week's average to reach: "a weekly average of 75 or higher". A week (Monday
+/// night to Sunday night) is on plan when the average of its nights reaches it.
 public struct SleepPlan: Codable, Hashable, Sendable {
     public var metric: SleepMetric
     public var target: Double
-    /// Percent of nights, 50–100 in steps of 5.
-    public var share: Int
 
-    public static let shareStep = 5
-    public static let shareRange = 50...100
-
-    public init(metric: SleepMetric, target: Double, share: Int = 75) {
+    public init(metric: SleepMetric, target: Double) {
         self.metric = metric
         self.target = min(metric.range.upperBound, max(metric.range.lowerBound, target))
-        self.share = min(Self.shareRange.upperBound, max(Self.shareRange.lowerBound, share))
     }
 
-    /// "54 bpm or lower on 75% of nights".
-    public var text: String { "\(metric.targetText(target)) on \(share)% of nights" }
+    // Plans saved when they had a share of nights keep their number; the share is dropped.
+    enum CodingKeys: String, CodingKey { case metric, target }
 
-    /// Nights of a full week that make it: 75% is 6 of 7, since 5 of 7 is only 71%.
-    public var nightsPerWeek: Int { Int((7 * Double(share) / 100 - 1e-9).rounded(.up)) }
+    /// "a weekly average of 54 bpm or lower".
+    public var text: String { "a weekly average of \(metric.targetText(target))" }
 
     public func meets(_ value: Double) -> Bool { metric.meets(value, target) }
     public func meets(_ night: SleepNight) -> Bool? { metric.value(night).map { metric.meets($0, target) } }
-
-    /// True when `met` of `counted` nights is the plan's share or more (as the rounded percent shows).
-    public func isOnPlan(met: Int, counted: Int) -> Bool? {
-        counted > 0 ? Int((Double(met) / Double(counted) * 100).rounded()) >= share : nil
-    }
 
     public mutating func stepTarget(up: Bool) {
         let s = metric.step
         let snapped = up ? (target / s + 1e-9).rounded(.down) * s + s : (target / s - 1e-9).rounded(.up) * s - s
         target = min(metric.range.upperBound, max(metric.range.lowerBound, snapped))
-    }
-
-    public mutating func stepShare(up: Bool) {
-        share = min(Self.shareRange.upperBound, max(Self.shareRange.lowerBound, share + (up ? Self.shareStep : -Self.shareStep)))
     }
 }
 
@@ -678,8 +664,8 @@ public struct SleepPlan: Codable, Hashable, Sendable {
 public struct SleepPlans: Codable, Hashable, Sendable {
     public var plans: [SleepPlan]
 
-    /// Suggestions and "last 90 nights" look this far back.
-    public static let lookBack = 90
+    /// Suggestions and the Plans sheet's history look back this many finished weeks.
+    public static let weeksBack = 12
 
     public init(plans: [SleepPlan]) {
         self.plans = SleepMetric.allCases.map { m in plans.first { $0.metric == m } ?? SleepPlan(metric: m, target: m.defaultTarget) }
@@ -692,48 +678,66 @@ public struct SleepPlans: Codable, Hashable, Sendable {
         }
     }
 
-    /// Where plans start before anyone sets them: each number is what the last 90 nights met on 75%
-    /// of nights, so a plan starts where you are.
+    /// Where plans start before anyone sets them: each number is what the weekly average reached in
+    /// 9 of the last 12 weeks, so a plan starts where you are.
     public static func suggested(nights: SleepNights, today: Day) -> SleepPlans {
         SleepPlans(plans: SleepMetric.allCases.map { m in
-            SleepPlan(metric: m, target: suggestedTarget(m, share: 75, nights: nights, today: today) ?? m.defaultTarget)
+            SleepPlan(metric: m, target: suggestedTarget(m, nights: nights, today: today) ?? m.defaultTarget)
         })
     }
 
-    /// The number met on `share` percent of the last 90 nights: a low percentile when higher is
-    /// better, a high one when lower is. Rounded to the plan's step, toward the easier side.
-    public static func suggestedTarget(_ m: SleepMetric, share: Int, nights: SleepNights, today: Day) -> Double? {
-        let v = recent(m, nights: nights, today: today).sorted()
+    /// The weekly average reached in three of every four of the last 12 finished weeks: a low
+    /// quartile when higher is better, a high one when lower is. Rounded to the plan's step, toward
+    /// the easier side.
+    public static func suggestedTarget(_ m: SleepMetric, nights: SleepNights, today: Day) -> Double? {
+        let v = recentWeeks(today: today).compactMap { (w: Day) -> Double? in
+            let n = nights.values(m, from: w, through: w.adding(days: 6))
+            return n.isEmpty ? nil : n.reduce(0, +) / Double(n.count)
+        }.sorted()
         guard !v.isEmpty else { return nil }
-        let q = m.higherIsBetter ? Double(100 - share) / 100 : Double(share) / 100
+        let q = m.higherIsBetter ? 0.25 : 0.75
         let raw = v[min(v.count - 1, max(0, Int((q * Double(v.count - 1)).rounded(.down))))]
         let s = m.step
         let rounded = m.higherIsBetter ? (raw / s + 1e-9).rounded(.down) * s : (raw / s - 1e-9).rounded(.up) * s
         return min(m.range.upperBound, max(m.range.lowerBound, rounded))
     }
 
-    /// Nights in the last 90 that met the plan, and nights with a number.
-    public static func lastNinety(_ plan: SleepPlan, nights: SleepNights, today: Day) -> (met: Int, counted: Int) {
-        let v = recent(plan.metric, nights: nights, today: today)
-        return (v.filter { plan.meets($0) }.count, v.count)
+    /// The last 12 finished weeks that averaged on plan, and those with a night.
+    public static func lastWeeks(_ plan: SleepPlan, nights: SleepNights, today: Day) -> SleepWeeks {
+        nights.weeks(plan, mondays: recentWeeks(today: today))
     }
 
-    static func recent(_ m: SleepMetric, nights: SleepNights, today: Day) -> [Double] {
-        nights.values(m, from: today.adding(days: -lookBack), through: today.adding(days: -1))
+    /// Mondays of the last 12 finished weeks, oldest first.
+    static func recentWeeks(today: Day) -> [Day] {
+        let thisWeek = today.weekStart
+        return (1...weeksBack).reversed().map { thisWeek.adding(days: -7 * $0) }
     }
 }
 
-/// How a plan did over a stretch of nights: the average, and how many nights met it.
+/// How a plan did over a stretch of nights: the average, and how many nights reached the number.
 public struct SleepStretch: Equatable, Sendable {
     public let plan: SleepPlan
     public let average: Double?
     public let met: Int
     public let counted: Int
 
-    /// Rounded percent of nights that met it; nil without nights.
+    /// True when the stretch's average reaches the plan's number; nil without nights. For a week
+    /// that's the plan; for one night, the night against the number.
+    public var isOnPlan: Bool? { average.map { plan.meets($0) } }
+}
+
+/// How many weeks averaged on plan, of those with a night.
+public struct SleepWeeks: Equatable, Sendable {
+    public let met: Int
+    public let counted: Int
+
+    public init(met: Int, counted: Int) {
+        self.met = met
+        self.counted = counted
+    }
+
+    /// Rounded percent of weeks on plan; nil without weeks.
     public var percent: Int? { counted > 0 ? Int((Double(met) / Double(counted) * 100).rounded()) : nil }
-    /// True when the share of nights met is the plan's share or more.
-    public var isOnPlan: Bool? { plan.isOnPlan(met: met, counted: counted) }
 }
 
 extension SleepNights {
@@ -741,6 +745,17 @@ extension SleepNights {
         let v = values(plan.metric, from: from, through: through)
         return SleepStretch(plan: plan, average: v.isEmpty ? nil : v.reduce(0, +) / Double(v.count),
                             met: v.filter { plan.meets($0) }.count, counted: v.count)
+    }
+
+    /// The weeks starting on `mondays` that averaged on plan; weeks without a night aren't counted.
+    public func weeks(_ plan: SleepPlan, mondays: [Day]) -> SleepWeeks {
+        var met = 0, counted = 0
+        for m in mondays {
+            guard let on = stretch(plan, from: m, through: m.adding(days: 6)).isOnPlan else { continue }
+            counted += 1
+            if on { met += 1 }
+        }
+        return SleepWeeks(met: met, counted: counted)
     }
 }
 
@@ -769,6 +784,18 @@ public enum SleepPeriods {
         while nextMonth(m) <= today {
             out.append(m)
             m = nextMonth(m)
+        }
+        return out
+    }
+
+    /// Mondays from `from` through `through` whose week is over by `today`, oldest first: the
+    /// finished weeks that start in a month, or lie inside a stretch of nights.
+    public static func finishedWeeks(startingFrom from: Day, through: Day, today: Day) -> [Day] {
+        var m = from.weekStart < from ? from.weekStart.adding(days: 7) : from.weekStart
+        var out: [Day] = []
+        while m <= through && m.adding(days: 6) < today {
+            out.append(m)
+            m = m.adding(days: 7)
         }
         return out
     }

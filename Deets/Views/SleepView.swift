@@ -216,7 +216,7 @@ private struct NoSleepYet: View {
 // MARK: - Nights
 
 /// A year of nights, a dot each, sized by sleep score and blue at the plan's score or higher, with
-/// the share of nights that made it for the year and each month.
+/// the weeks whose average made it this year and each month's average.
 private struct SleepNightsPage: View {
     let all: SleepNights
     let plan: SleepPlan
@@ -232,8 +232,10 @@ private struct SleepNightsPage: View {
     var body: some View {
         let jan1 = Day(year: year, month: 1, day: 1)
         let last = min(today.adding(days: -1), Day(year: year, month: 12, day: 31))
-        let stretch = all.stretch(plan, from: jan1, through: last)
+        let weeks = all.weeks(plan, mondays: SleepPeriods.finishedWeeks(in: year, today: today))
         let target = Format.whole(plan.target)
+        // This week so far, Monday night on; nothing yet on a Monday.
+        let thisWeek = year == today.year ? all.stretch(plan, from: today.weekStart, through: last) : nil
         // The picked night, or the last one; shown big at the bottom.
         let shown: Day? = picked.flatMap { (d: Day) -> Day? in d.year == year && d <= last ? d : nil }
             ?? (last >= jan1 ? last : nil)
@@ -247,11 +249,11 @@ private struct SleepNightsPage: View {
                 if waitingForOura { Getting(text: "Getting your sleep scores from Oura…") } else { NeedsOura() }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(stretch.percent.map { "\($0)%" } ?? "—")
+                    Text(weeks.counted > 0 ? String(weeks.met) : "—")
                         .font(.system(size: 56, weight: .ultraLight))
                         .tracking(-2)
-                        .foregroundStyle(stretch.isOnPlan == true ? Theme.sleep : Theme.ink)
-                    Text("of nights at \(target) or higher")
+                        .foregroundStyle(Theme.ink)
+                    Text(weeks.counted > 0 ? "of \(weeks.counted) weeks averaged \(target)+" : "weeks averaged \(target)+")
                         .font(.system(size: 17, weight: .light))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -262,9 +264,17 @@ private struct SleepNightsPage: View {
 
                 Button(action: onPlans) {
                     HStack(spacing: 6) {
-                        Text("Plan: \(plan.share)% of nights at \(target) or higher")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                        HStack(spacing: 0) {
+                            Text("Plan: a weekly average of \(target)+")
+                            if let avg = thisWeek?.average {
+                                Text(" · this week ")
+                                Text(Format.whole(avg))
+                                    .fontWeight(plan.meets(avg) ? .medium : .light)
+                                    .foregroundStyle(plan.meets(avg) ? Theme.sleep : Theme.ink)
+                            }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
                     }
@@ -275,7 +285,7 @@ private struct SleepNightsPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("SleepPlanLink")
-                .accessibilityLabel("Plan: \(plan.share)% of nights at \(target) or higher")
+                .accessibilityLabel("Plan: a weekly average of \(target) or higher\(thisWeek?.average.map { ", this week \(Format.whole($0))" } ?? "")")
                 .accessibilityHint("Change your sleep plans")
 
                 VStack(spacing: 0) {
@@ -363,7 +373,7 @@ private struct NeedsOura: View {
     }
 }
 
-/// One month of nights: a dot a night, and the share of its nights at the plan's score.
+/// One month of nights: a dot a night, blue at the plan's score or higher, and the month's average.
 private struct ScoreMonthRow: View {
     let year: Int
     let month: Int
@@ -387,9 +397,8 @@ private struct ScoreMonthRow: View {
             if day > last { break }
             if let v = all.value(.score, on: day) { scores[d] = v }
         }
-        let met = scores.values.filter { plan.meets($0) }.count
-        let percent = scores.isEmpty ? nil : Int((Double(met) / Double(scores.count) * 100).rounded())
-        let onPlan = plan.isOnPlan(met: met, counted: scores.count) == true
+        let average: Double? = scores.isEmpty ? nil : scores.values.reduce(0, +) / Double(scores.count)
+        let onPlan = average.map { plan.meets($0) } == true
 
         return HStack(spacing: 0) {
             Text(monthNames[month - 1])
@@ -424,19 +433,19 @@ private struct ScoreMonthRow: View {
                 .offset(x: -bleed)
             }
             .frame(minHeight: Self.minHeight, maxHeight: Self.height)
-            Text(percent.map { "\($0)%" } ?? "—")
+            Text(average.map { Format.whole($0) } ?? "—")
                 .font(.system(size: 11, weight: onPlan ? .medium : .light))
-                .foregroundStyle(onPlan ? Theme.ink : Theme.muted)
+                .foregroundStyle(onPlan ? Theme.sleep : Theme.muted)
                 .frame(width: Self.totalWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(scores.isEmpty ? "\(fullMonthNames[month - 1]): no sleep scores"
-                            : "\(fullMonthNames[month - 1]): \(met) of \(scores.count) nights at \(Format.whole(plan.target)) or higher, \(percent ?? 0)%")
+                            : "\(fullMonthNames[month - 1]): average score \(Format.whole(average ?? 0)) over \(scores.count) nights")
     }
 }
 
-/// How the picked night's week, month and year did against the plan, then the night's score, big in
-/// the bottom-left corner.
+/// The averages of the picked night's week, month and year against the plan (and how many weeks
+/// were on plan), then the night's score, big in the bottom-left corner.
 private struct NightPeriods: View {
     let all: SleepNights
     let plan: SleepPlan
@@ -445,9 +454,13 @@ private struct NightPeriods: View {
 
     var body: some View {
         let monthStart = Day(year: night.year, month: night.month, day: 1)
+        let today = last.adding(days: 1)
         let week = all.stretch(plan, from: night.weekStart, through: min(last, night.weekStart.adding(days: 6)))
         let month = all.stretch(plan, from: monthStart, through: min(last, SleepPeriods.monthEnd(monthStart)))
+        let monthWeeks = all.weeks(plan, mondays: SleepPeriods.finishedWeeks(startingFrom: monthStart,
+                                                                            through: SleepPeriods.monthEnd(monthStart), today: today))
         let year = all.stretch(plan, from: Day(year: night.year, month: 1, day: 1), through: last)
+        let yearWeeks = all.weeks(plan, mondays: SleepPeriods.finishedWeeks(in: night.year, today: today))
         let score = all.value(.score, on: night)
         let asleep = all[night].map { (n: SleepNight) -> String in
             let m = Int(n.asleep.rounded())
@@ -455,9 +468,9 @@ private struct NightPeriods: View {
         }
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
-                cell("Its week", week)
-                cell(fullMonthNames[night.month - 1], month)
-                cell(String(night.year), year)
+                cell("Its week", week, week.counted == 0 ? "no nights" : "\(week.counted) night\(week.counted == 1 ? "" : "s")")
+                cell(fullMonthNames[night.month - 1], month, weeksText(monthWeeks, nights: month.counted))
+                cell(String(night.year), year, weeksText(yearWeeks, nights: year.counted))
             }
             Hairline().padding(.top, 10).padding(.bottom, 10)
             DayReadout(title: "\(night.weekdayName), \(night.shortTitle) night",
@@ -467,15 +480,24 @@ private struct NightPeriods: View {
         }
     }
 
-    private func cell(_ title: String, _ s: SleepStretch) -> some View {
+    /// "3 of 4 weeks on plan", or the nights until a week is over.
+    private func weeksText(_ w: SleepWeeks, nights: Int) -> String {
+        if w.counted > 0 { return "\(w.met) of \(w.counted) weeks on plan" }
+        return nights == 0 ? "no nights" : "\(nights) night\(nights == 1 ? "" : "s")"
+    }
+
+    /// The average, blue when it reaches the plan's number.
+    private func cell(_ title: String, _ s: SleepStretch, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 12, weight: .light)).foregroundStyle(Theme.muted)
-            Text(s.percent.map { "\($0)%" } ?? "—")
+            Text(s.average.map { plan.metric.format($0) } ?? "—")
                 .font(.system(size: 24, weight: .ultraLight))
                 .foregroundStyle(s.isOnPlan == true ? Theme.sleep : Theme.ink)
-            Text(s.counted == 0 ? "no nights" : "\(s.met) of \(s.counted) nights")
+            Text(sub)
                 .font(.system(size: 12, weight: .light))
                 .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -520,13 +542,14 @@ private struct PeriodHeader: View {
 }
 
 private struct ChartKey: View {
-    let unit: String
+    /// What a blue bar is: "week on plan", "night at plan".
+    let on: String
 
     var body: some View {
         HStack(spacing: 14) {
             HStack(spacing: 6) {
                 Rectangle().fill(Theme.sleep).frame(width: 8, height: 8)
-                Text("\(unit) on plan")
+                Text(on)
             }
             HStack(spacing: 6) {
                 Rectangle().fill(Theme.dot).frame(width: 8, height: 8)
@@ -552,8 +575,8 @@ private struct PlanDash: Shape {
     }
 }
 
-/// One plan's block: its name and plan, the average and share of nights on plan for what's shown,
-/// and a bar per week or month.
+/// One plan's block: its name and plan, the average and weeks on plan for what's shown, and a bar
+/// per night, week or month.
 private struct PlanBlock: View {
     let plan: SleepPlan
     let slots: Int
@@ -603,7 +626,7 @@ private struct PlanBlock: View {
 }
 
 /// Bars for one plan, the plan's dashed line and its number at the right. A bar is blue when its
-/// share of nights met the plan. Where lower is better (heart rate), the bars hang from a line at
+/// average (or its night) reaches the plan's number. Where lower is better (heart rate), the bars hang from a line at
 /// the top, so a shorter bar is better and bars that end above the dashed line are on plan, the
 /// same as the other charts.
 private struct PlanBars: View {
@@ -675,6 +698,32 @@ private struct AxisLabels: View {
             }
         }
         .frame(height: 14)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Every night's date under a month of bars ("11/23"), standing up so 30 fit; Mondays darker,
+/// where the week lines start.
+private struct DayAxis: View {
+    let days: [Day]
+
+    static let length: CGFloat = 28
+
+    var body: some View {
+        GeometryReader { geo in
+            let slot = (geo.size.width - PlanBars.labelWidth) / CGFloat(max(1, days.count))
+            ForEach(Array(days.enumerated()), id: \.offset) { item in
+                Text("\(item.element.month)/\(item.element.day)")
+                    .font(.system(size: 9, weight: .light))
+                    .foregroundStyle(item.element.weekday == 2 ? Theme.ink : Theme.muted)
+                    .fixedSize()
+                    // Ends line up under the bars once turned.
+                    .frame(width: Self.length, alignment: .trailing)
+                    .rotationEffect(.degrees(-90))
+                    .position(x: (CGFloat(item.offset) + 0.5) * slot, y: Self.length / 2)
+            }
+        }
+        .frame(height: Self.length)
         .accessibilityHidden(true)
     }
 }
@@ -753,7 +802,7 @@ private struct SleepNightlyPage: View {
         VStack(alignment: .leading, spacing: 0) {
             PeriodHeader(title: night.map { "\($0.weekdayName), \($0.shortTitle) night" } ?? "Last \(count) nights",
                          picked: night != nil, clear: { picked = nil }, onPlans: onPlans)
-            ChartKey(unit: "night")
+            ChartKey(on: "night at plan")
             VStack(spacing: 14) {
                 ForEach(SleepMetric.allCases, id: \.self) { m in
                     block(m, nights: nights, night: night)
@@ -761,8 +810,14 @@ private struct SleepNightlyPage: View {
             }
             .padding(.top, 12)
             .modifier(ScrubArea(slots: count, count: count, picked: $picked))
-            AxisLabels(labels: axis(nights))
-                .padding(.top, 4)
+            if count <= 7 {
+                AxisLabels(labels: axis(nights))
+                    .padding(.top, 4)
+            } else {
+                // A month: every night's date, standing up so 30 fit.
+                DayAxis(days: nights)
+                    .padding(.top, 4)
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
@@ -770,43 +825,43 @@ private struct SleepNightlyPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// A week: each night's initial. A month: each Monday's date.
+    /// A week: each night's initial.
     private func axis(_ nights: [Day]) -> [(text: String, center: Double)] {
-        var out: [(text: String, center: Double)] = []
-        for (i, d) in nights.enumerated() {
-            let center = (Double(i) + 0.5) / Double(nights.count)
-            if nights.count <= 7 {
-                out.append((text: d.initial, center: center))
-            } else if d.weekday == 2 && center > 0.06 && center < 0.94 {
-                out.append((text: d.shortTitle, center: center))
-            }
+        nights.enumerated().map { (i: Int, d: Day) -> (text: String, center: Double) in
+            (text: d.initial, center: (Double(i) + 0.5) / Double(nights.count))
         }
-        return out
     }
 
-    /// One plan's nightly bars, with the period's average and nights on plan, or the picked night's.
+    /// One plan's nightly bars, with the period's average and how it did, or the picked night's. A
+    /// month also counts its finished weeks on plan, and lines mark where weeks start.
     private func block(_ m: SleepMetric, nights: [Day], night: Day?) -> PlanBlock {
         let plan = plans[m]
         let bars: [SleepStretch] = nights.map { all.stretch(plan, from: $0, through: $0) }
         let whole = all.stretch(plan, from: nights[0], through: nights[nights.count - 1])
+        let mondays = SleepPeriods.finishedWeeks(startingFrom: nights[0], through: nights[nights.count - 1], today: today)
+        let weeks = all.weeks(plan, mondays: mondays)
+        let separators = nights.count > 7 ? nights.indices.filter { $0 > 0 && nights[$0].weekday == 2 } : []
         let shown = night.map { all.stretch(plan, from: $0, through: $0) } ?? whole
         let lead: String
         let tail: String
         if shown.counted == 0 {
             lead = ""
             tail = night == nil ? "no nights" : "no number"
-        } else if night == nil {
-            lead = "\(shown.met) of \(shown.counted)"
-            tail = " nights on plan"
+        } else if night == nil && nights.count > 7 && weeks.counted > 0 {
+            lead = "\(weeks.met) of \(weeks.counted)"
+            tail = " weeks on plan"
+        } else if shown.isOnPlan == true {
+            lead = night == nil ? "On plan" : "At plan"
+            tail = ""
         } else {
-            lead = shown.met > 0 ? "On plan" : ""
-            tail = shown.met > 0 ? "" : "Not on plan"
+            lead = ""
+            tail = night == nil ? "Not on plan" : (m.higherIsBetter ? "Below plan" : "Above plan")
         }
-        let soFar = whole.counted == 0 ? "No nights yet." : "On plan \(whole.met) of \(whole.counted) nights."
+        let soFar = whole.average.map { "Averaging \(m.format($0)), \(whole.isOnPlan == true ? "on plan" : "not on plan")." } ?? "No nights yet."
         let label = "\(m.name), the last \(nights.count) nights against a plan of \(plan.text). \(soFar)"
         return PlanBlock(plan: plan, slots: nights.count, bars: bars, selected: night == nil ? nil : picked,
                          value: shown.average.map { m.format($0) } ?? "—", shareLead: lead, shareTail: tail,
-                         onPlan: shown.isOnPlan == true, label: label)
+                         onPlan: shown.isOnPlan == true, separators: separators, label: label)
     }
 }
 
@@ -838,7 +893,7 @@ private struct SleepWeeksPage: View {
         VStack(alignment: .leading, spacing: 0) {
             PeriodHeader(title: week.map { "Week of \($0.shortTitle)" } ?? "Weekly averages", picked: week != nil,
                          clear: { picked = nil }, onPlans: onPlans)
-            ChartKey(unit: "week")
+            ChartKey(on: "week on plan")
             VStack(spacing: 14) {
                 ForEach(SleepMetric.allCases, id: \.self) { m in
                     block(m, year: year, weeks: weeks, slots: slots, week: week, lastNight: lastNight)
@@ -857,11 +912,12 @@ private struct SleepWeeksPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// One plan's weekly bars, with the year's average and share, or the picked week's.
+    /// One plan's weekly bars, with the year's average and weeks on plan, or the picked week's.
     private func block(_ m: SleepMetric, year: Int, weeks: [Day], slots: Int, week: Day?, lastNight: Day) -> PlanBlock {
         let plan = plans[m]
         let bars: [SleepStretch] = weeks.map { all.stretch(plan, from: $0, through: $0.adding(days: 6)) }
         let whole = all.stretch(plan, from: Day(year: year, month: 1, day: 1), through: lastNight)
+        let onPlan = all.weeks(plan, mondays: weeks)
         let shown = week.map { all.stretch(plan, from: $0, through: $0.adding(days: 6)) } ?? whole
         let lead: String
         let tail: String
@@ -869,17 +925,20 @@ private struct SleepWeeksPage: View {
             lead = ""
             tail = "no nights"
         } else if week == nil {
-            lead = "\(shown.percent ?? 0)%"
-            tail = " of nights on plan"
+            lead = "\(onPlan.met) of \(onPlan.counted)"
+            tail = " weeks on plan"
+        } else if shown.isOnPlan == true {
+            lead = "On plan"
+            tail = ""
         } else {
-            lead = "\(shown.met) of \(shown.counted)"
-            tail = " nights on plan"
+            lead = ""
+            tail = "Not on plan"
         }
-        let soFar = whole.counted == 0 ? "No nights yet." : "On plan \(whole.percent ?? 0)% of nights."
+        let soFar = onPlan.counted == 0 ? "No weeks yet." : "On plan \(onPlan.met) of \(onPlan.counted) weeks."
         let label = "\(m.name), weekly averages in \(String(year)) against a plan of \(plan.text). \(soFar)"
         return PlanBlock(plan: plan, slots: slots, bars: bars, selected: week == nil ? nil : picked,
                          value: shown.average.map { m.format($0) } ?? "—", shareLead: lead, shareTail: tail,
-                         onPlan: shown.isOnPlan == true, label: label)
+                         onPlan: week != nil && shown.isOnPlan == true, label: label)
     }
 }
 
@@ -923,7 +982,7 @@ private struct SleepMonthsPage: View {
 
         PeriodHeader(title: month.map { "\(fullMonthNames[$0.month - 1]) \(String($0.year))" } ?? "Monthly averages",
                      picked: month != nil, clear: { picked = nil }, onPlans: onPlans)
-        ChartKey(unit: "month")
+        ChartKey(on: "month avg on plan")
         VStack(spacing: 14) {
             ForEach(SleepMetric.allCases, id: \.self) { m in
                 metricBlock(m, months: months, years: years, separators: separators, lastNight: lastNight, month: month)
@@ -944,11 +1003,16 @@ private struct SleepMonthsPage: View {
                              month: Day?) -> some View {
         let plan = plans[m]
         let bars: [SleepStretch] = months.map { all.stretch(plan, from: $0, through: SleepPeriods.monthEnd($0)) }
-        let byYear: [(year: Int, stretch: SleepStretch)] = years.map { y in
+        let byYear: [(year: Int, stretch: SleepStretch, weeks: SleepWeeks)] = years.map { y in
             let end = min(lastNight, Day(year: y, month: 12, day: 31))
-            return (year: y, stretch: all.stretch(plan, from: Day(year: y, month: 1, day: 1), through: end))
+            return (year: y, stretch: all.stretch(plan, from: Day(year: y, month: 1, day: 1), through: end),
+                    weeks: all.weeks(plan, mondays: SleepPeriods.finishedWeeks(in: y, today: today)))
         }
-        let shown = month.map { all.stretch(plan, from: $0, through: SleepPeriods.monthEnd($0)) }
+        let shown = month.map { (first: Day) -> (stretch: SleepStretch, weeks: SleepWeeks) in
+            let end = SleepPeriods.monthEnd(first)
+            return (stretch: all.stretch(plan, from: first, through: end),
+                    weeks: all.weeks(plan, mondays: SleepPeriods.finishedWeeks(startingFrom: first, through: end, today: today)))
+        }
         let sum = Self.summary(m, picked: shown, byYear: byYear)
         return VStack(alignment: .leading, spacing: 4) {
             block(plan, slots: months.count, bars: bars, separators: separators, value: sum.value,
@@ -957,14 +1021,15 @@ private struct SleepMonthsPage: View {
         }
     }
 
-    /// The picked month's average and share, or with none picked the change in yearly average
-    /// from the first year to the last: "57 bpm → 54 bpm" over "2023 → 2026".
-    private static func summary(_ m: SleepMetric, picked: SleepStretch?,
-                                byYear: [(year: Int, stretch: SleepStretch)]) -> (value: String, lead: String, tail: String, onPlan: Bool) {
-        if let s = picked {
-            let value = s.average.map { m.format($0) } ?? "—"
-            if s.counted == 0 { return (value, "", "no nights", false) }
-            return (value, "\(s.percent ?? 0)%", " of nights on plan", s.isOnPlan == true)
+    /// The picked month's average and weeks on plan, or with none picked the change in yearly
+    /// average from the first year to the last: "57 bpm → 54 bpm" over "2023 → 2026".
+    private static func summary(_ m: SleepMetric, picked: (stretch: SleepStretch, weeks: SleepWeeks)?,
+                                byYear: [(year: Int, stretch: SleepStretch, weeks: SleepWeeks)]) -> (value: String, lead: String, tail: String, onPlan: Bool) {
+        if let p = picked {
+            let value = p.stretch.average.map { m.format($0) } ?? "—"
+            if p.stretch.counted == 0 { return (value, "", "no nights", false) }
+            if p.weeks.counted == 0 { return (value, p.stretch.isOnPlan == true ? "On plan" : "", p.stretch.isOnPlan == true ? "" : "Not on plan", p.stretch.isOnPlan == true) }
+            return (value, "\(p.weeks.met) of \(p.weeks.counted)", " weeks on plan", p.stretch.isOnPlan == true)
         }
         let known = byYear.filter { $0.stretch.average != nil }
         guard let a = known.first, let b = known.last, let from = a.stretch.average, let to = b.stretch.average else {
@@ -976,28 +1041,26 @@ private struct SleepMonthsPage: View {
 
     private func block(_ plan: SleepPlan, slots: Int, bars: [SleepStretch], separators: [Int], value: String,
                        lead: String, tail: String, onPlan: Bool,
-                       byYear: [(year: Int, stretch: SleepStretch)]) -> some View {
-        let shares = byYear.map { "\(String($0.year)) \($0.stretch.percent.map { "\($0)%" } ?? "no nights")" }
+                       byYear: [(year: Int, stretch: SleepStretch, weeks: SleepWeeks)]) -> some View {
+        let shares = byYear.map { "\(String($0.year)) \($0.weeks.percent.map { "\($0)%" } ?? "no weeks")" }
         return PlanBlock(plan: plan, slots: slots, bars: bars, selected: picked, value: value, shareLead: lead,
                          shareTail: tail, onPlan: onPlan, separators: separators,
-                         label: "\(plan.metric.name), monthly averages against a plan of \(plan.text). Nights on plan by year: \(shares.joined(separator: ", ")).")
+                         label: "\(plan.metric.name), monthly averages against a plan of \(plan.text). Weeks on plan by year: \(shares.joined(separator: ", ")).")
     }
 }
 
-/// "On plan  ’23 52%  ’24 61% …", blue where a year met the plan's share. The last four years.
+/// "Weeks on plan  ’23 52%  ’24 61% …": the share of each year's weeks that averaged on plan. The
+/// last four years.
 private struct YearShares: View {
-    let byYear: [(year: Int, stretch: SleepStretch)]
+    let byYear: [(year: Int, stretch: SleepStretch, weeks: SleepWeeks)]
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("On plan")
+            Text("Weeks on plan")
             ForEach(byYear.suffix(4), id: \.year) { item in
-                let met = item.stretch.isOnPlan == true
                 HStack(spacing: 3) {
                     Text("’\(String(format: "%02d", item.year % 100))")
-                    Text(item.stretch.percent.map { "\($0)%" } ?? "—")
-                        .fontWeight(met ? .medium : .light)
-                        .foregroundStyle(met ? Theme.sleep : Theme.ink)
+                    Text(item.weeks.percent.map { "\($0)%" } ?? "—").foregroundStyle(Theme.ink)
                 }
             }
         }
@@ -1011,7 +1074,7 @@ private struct YearShares: View {
 
 // MARK: - Plans
 
-/// Each plan's number and the share of nights to meet it on, with what the last 90 nights say.
+/// Each plan's number for the weekly average, with how the last 12 weeks did and a suggestion.
 struct SleepPlansView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var webAuth
@@ -1046,14 +1109,14 @@ struct SleepPlansView: View {
                     }
                 }
 
-                muted("Pick a number for each, and how often to hit it.", size: 13).padding(.top, 10)
+                muted("A number for each week’s average to reach, Monday night to Sunday night.", size: 13).padding(.top, 10)
 
                 ForEach(SleepMetric.allCases, id: \.self) { m in
                     row(m, all: all)
                     Hairline()
                 }
 
-                muted("Suggestions are the number you hit on that share of your last 90 nights, so a plan starts where you are. Numbers come from your Oura account when it’s connected, and Apple Health otherwise; they stay on this iPhone.", size: 12)
+                muted("Suggestions are the weekly average you reached in 9 of your last 12 weeks, so a plan starts where you are. Numbers come from your Oura account when it’s connected, and Apple Health otherwise; they stay on this iPhone.", size: 12)
                     .padding(.top, 12)
 
                 if oura.isAvailable && !oura.isConnected {
@@ -1102,10 +1165,8 @@ struct SleepPlansView: View {
 
     @ViewBuilder private func row(_ m: SleepMetric, all: SleepNights) -> some View {
         let plan = plans[m]
-        let back = SleepPlans.lastNinety(plan, nights: all, today: today)
-        let suggestion = SleepPlans.suggestedTarget(m, share: plan.share, nights: all, today: today)
-        let percent = back.counted > 0 ? Int((Double(back.met) / Double(back.counted) * 100).rounded()) : nil
-        let met = plan.isOnPlan(met: back.met, counted: back.counted) == true
+        let back = SleepPlans.lastWeeks(plan, nights: all, today: today)
+        let suggestion = SleepPlans.suggestedTarget(m, nights: all, today: today)
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -1126,34 +1187,16 @@ struct SleepPlansView: View {
                 stepButton("+", "\(m.name): raise the number") { plans[m].stepTarget(up: true) }
             }
             .padding(.top, 2)
-            HStack {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("on").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
-                    Text("\(plan.share)%").font(.system(size: 22, weight: .ultraLight)).foregroundStyle(Theme.ink)
-                    Text("of nights · \(plan.nightsPerWeek) of 7 a week")
-                        .font(.system(size: 13, weight: .light))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 4)
-                stepButton("−", "\(m.name): fewer nights") { plans[m].stepShare(up: false) }
-                stepButton("+", "\(m.name): more nights") { plans[m].stepShare(up: true) }
-            }
-            .padding(.top, 4)
             HStack(spacing: 4) {
-                if let percent {
+                if back.counted > 0 {
                     HStack(spacing: 0) {
-                        Text("Last 90 nights: ")
-                        Text("\(percent)%")
-                            .fontWeight(met ? .medium : .light)
-                            .foregroundStyle(met ? Theme.sleep : Theme.ink)
+                        Text("Last 12 weeks: ")
+                        Text("\(back.met) of \(back.counted)").fontWeight(.medium).foregroundStyle(Theme.ink)
                         Text(" on plan")
                     }
                     .accessibilityElement(children: .combine)
                 } else {
-                    Text(m.needsOura && !all.hasOura ? "Comes from your Oura account" : "No nights in the last 90")
+                    Text(m.needsOura && !all.hasOura ? "Comes from your Oura account" : "No nights in the last 12 weeks")
                 }
                 Spacer(minLength: 4)
                 if let suggestion {
@@ -1191,9 +1234,9 @@ struct SleepPlansView: View {
 
     private func direction(_ m: SleepMetric) -> String {
         switch m {
-        case .lowestHeartRate: return "bpm or lower"
-        case .deepRem: return "or more"
-        default: return "or higher"
+        case .lowestHeartRate: return "bpm weekly avg or lower"
+        case .deepRem: return "weekly avg or more"
+        default: return "weekly avg or higher"
         }
     }
 
