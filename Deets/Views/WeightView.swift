@@ -1096,14 +1096,14 @@ struct WeightPlanView: View {
 
             if let now {
                 let line = summary(now: now)
-                HStack(spacing: 0) {
-                    Text(line.lead).fontWeight(.medium).foregroundStyle(line.good ? Theme.weight : Theme.ink)
-                    Text(line.tail).foregroundStyle(Theme.muted)
-                }
-                .font(.system(size: 13, weight: .light))
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+                // One paragraph, so a long line wraps under itself rather than into two columns.
+                let lead = Text(line.lead).fontWeight(.medium).foregroundStyle(line.good ? Theme.weight : Theme.ink)
+                let tail = Text(line.tail).foregroundStyle(Theme.muted)
+                Text("\(lead)\(tail)")
+                    .font(.system(size: 13, weight: .light))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
             }
             weightNote(recentWeight(), size: 12)
                 .frame(minHeight: 30)
