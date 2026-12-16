@@ -162,7 +162,7 @@ struct MeditationView: View {
 
             MeditationDayDetail(day: day, sessions: days.sessions(on: day), isToday: day == today)
                 .padding(.top, 16)
-                .frame(minHeight: MeditationDayDetail.minHeight + 16, maxHeight: .infinity, alignment: .top)
+                .frame(minHeight: MeditationDayDetail.minHeight + 16, maxHeight: .infinity, alignment: .bottom)
         }
     }
 
@@ -417,24 +417,11 @@ private struct MeditationDayDetail: View {
     var body: some View {
         let minutes = Int(sessions.reduce(0) { $0 + $1.minutes }.rounded())
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(day.longTitle).font(.system(size: 17))
-                Spacer()
-                Text(summary(minutes)).font(.system(size: 17, weight: .light))
-            }
-            .foregroundStyle(Theme.ink)
-            Hairline().padding(.top, 10)
-            // Room for at least one session; a busy day's list scrolls here, not the page.
-            ScrollView {
+            // The day's sessions, just above its minutes; a busy day's list scrolls here, not the page.
+            BottomScroll {
                 VStack(alignment: .leading, spacing: 0) {
-                    if sessions.isEmpty {
-                        Text(isToday ? "None yet today" : "No sessions in Apple Health")
-                            .font(.system(size: 15, weight: .light))
-                            .foregroundStyle(Theme.muted)
-                            .frame(minHeight: 52)
-                        Hairline()
-                    }
                     ForEach(sessions, id: \.self) { session in
+                        Hairline()
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(session.start.formatted(date: .omitted, time: .shortened))
@@ -451,23 +438,24 @@ private struct MeditationDayDetail: View {
                         }
                         .frame(minHeight: 52)
                         .accessibilityElement(children: .combine)
-                        Hairline()
                     }
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            Hairline().padding(.bottom, 10)
+            DayReadout(title: day.longTitle + (isToday ? " · today" : ""),
+                       value: sessions.isEmpty ? (isToday ? "—" : "Missed") : String(minutes),
+                       unit: sessions.isEmpty ? (isToday ? "none yet" : "") : "min · \(times)")
         }
     }
 
-    /// The date line and one row.
-    static let minHeight: CGFloat = 85
+    /// The day's minutes, with room for a session above.
+    static let minHeight: CGFloat = 52 + 11 + DayReadout.height + 4
 
-    private func summary(_ minutes: Int) -> String {
+    private var times: String {
         switch sessions.count {
-        case 0: return isToday ? "—" : "Missed"
-        case 1: return "Once · \(minutes) min"
-        case 2: return "Twice · \(minutes) min"
-        default: return "\(sessions.count) times · \(minutes) min"
+        case 1: return "once"
+        case 2: return "twice"
+        default: return "\(sessions.count) times"
         }
     }
 }

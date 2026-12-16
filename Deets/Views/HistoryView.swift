@@ -4,10 +4,12 @@ import DeetsCore
 
 /// A year of dots: one row per month, one dot per day. Dry days are tiny grey dots, drinking days
 /// orange and sized to your own range. Tap any past day, or drag across the year, to see, delete or
-/// add its drinks: the day under your thumb is ringed and its details follow.
+/// add its drinks: the day under your thumb is ringed, and its total shows big in the bottom-left
+/// corner, which a right thumb on the dots doesn't cover.
 ///
 /// The page doesn't scroll, so a drag on the dots always picks days. The month rows give a little
-/// on shorter phones, and the day's details take the room that's left; only their list scrolls.
+/// on shorter phones, and the day's drinks take the room that's left above the total; only their
+/// list scrolls.
 struct HistoryView: View {
     @Environment(\.modelContext) private var context
     @Query private var entries: [Entry]
@@ -64,7 +66,7 @@ struct HistoryView: View {
                       markedDry: DryDayMarks.isMarked(day, in: checks),
                       onAdd: { onLog(day) }, onEdit: { editing = $0 }, onDelete: delete)
                 .padding(.top, 20)
-                .frame(minHeight: DayDetail.minHeight + 20, maxHeight: .infinity, alignment: .top)
+                .frame(minHeight: DayDetail.minHeight + 20, maxHeight: .infinity, alignment: .bottom)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -184,16 +186,10 @@ private struct DayDetail: View {
 
     var body: some View {
         let units = VolumeUnit(rawValue: unitsRaw) ?? .oz
+        let amount = Format.amount(total)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(day.longTitle).font(.system(size: 17))
-                Spacer()
-                Text(total > 0 ? Format.amount(total) : markedDry ? "Dry ✓" : "Dry").font(.system(size: 17, weight: .light))
-            }
-            .foregroundStyle(Theme.ink)
-            Hairline().padding(.top, 10)
-            // Room for at least one drink; a busy day's list scrolls here, not the page.
-            ScrollView {
+            // The day's drinks, just above its total; a busy day's list scrolls here, not the page.
+            BottomScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(entries.sorted { $0.loggedAt < $1.loggedAt }) { entry in
                         Button { onEdit(entry) } label: {
@@ -210,9 +206,9 @@ private struct DayDetail: View {
                                 Text(Format.amount(entry.standardDrinks))
                                     .font(.system(size: 15, weight: .light))
                                     .foregroundStyle(Theme.muted)
-                        }
-                        .frame(minHeight: 52)
-                        .contentShape(Rectangle())
+                            }
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Edit \(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks")
@@ -234,10 +230,13 @@ private struct DayDetail: View {
                     .accessibilityLabel("Add a drink to \(day.longTitle)")
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(minHeight: 52)
+            Hairline().padding(.top, 4).padding(.bottom, 10)
+            DayReadout(title: day.longTitle, value: total > 0 ? amount : "Dry",
+                       unit: total > 0 ? (amount == "1.0" ? "standard drink" : "standard drinks") : (markedDry ? "✓" : ""))
         }
     }
 
-    /// The date line and one row.
-    static let minHeight: CGFloat = 85
+    /// One row, then the day's total.
+    static let minHeight: CGFloat = 52 + 15 + DayReadout.height + 4
 }

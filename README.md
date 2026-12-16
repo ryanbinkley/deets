@@ -17,6 +17,10 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
 - **History** and **Trends**: every day, and the year against the plan with a projection. Today,
   History and Trends are named along the top of **Drinks**; swipe or tap between them. Drinks opens
   on History; after making or changing a plan, on Today.
+- **A year of dots** (History, Sessions, Nights, Days, Weigh-ins): tap or drag across it to pick a
+  day. The day's main number (drinks, minutes, sleep score, steps, weight) sits big in the
+  bottom-left corner, where a right thumb on the dots doesn't cover it, with the rest of the day
+  just above it.
 - **Meditate**: a year of meditation sessions read from Apple Health (Mindful Minutes, which TM and
   most meditation apps write): a small violet dot for one session, a bigger one for two, blank for a
   missed day. Tap or drag for a day's sessions. An optional plan: sessions or minutes a month or a year,

@@ -77,6 +77,72 @@ struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.line).frame(height: 1) }
 }
 
+/// The picked day on a year of dots: its date, then its main number, big, in the bottom-left corner,
+/// where a right thumb dragging across the year doesn't cover it. Every year of dots ends with one.
+struct DayReadout: View {
+    let title: String
+    let value: String
+    var unit: String = ""
+    var color: Color = Theme.ink
+    /// A word or two after the date, such as what made the day active.
+    var tag: String = ""
+    var tagColor: Color = Theme.muted
+
+    static let height: CGFloat = 82
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(title).foregroundStyle(Theme.ink)
+                if !tag.isEmpty {
+                    Text(" · ").foregroundStyle(Theme.muted)
+                    Text(tag).foregroundStyle(tagColor)
+                }
+            }
+            .font(.system(size: 15))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value)
+                    .font(.system(size: 48, weight: .ultraLight))
+                    .tracking(-1.5)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(1)
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(.system(size: 17, weight: .light))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .bottomLeading)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A list that sits at the bottom of the room it's given, just above the day's readout, and
+/// scrolls when it doesn't fit.
+struct BottomScroll<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                content.frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .bottomLeading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.bottom)
+        }
+    }
+}
+
 /// The orange-ringed "+" used on every add button.
 struct PlusMark: View {
     var size: CGFloat = 34

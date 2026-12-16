@@ -284,9 +284,8 @@ private struct ActivityDaysPage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
 
+            Spacer(minLength: 12)
             ActivityDayDetail(day: shown, entry: log.on(shown), plans: plans, today: today)
-                .padding(.top, 12)
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -440,28 +439,20 @@ private struct ActivityDayDetail: View {
                               r.heartRate ? heartWhat(d) : ""].filter { !$0.isEmpty }
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(day.weekdayName), \(day.shortTitle)\(day == today ? " · today" : "")")
-                    .font(.system(size: 17))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(what.isEmpty ? (day == today ? "Nothing yet" : "Rest day") : what.joined(separator: " · "))
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(what.isEmpty ? Theme.muted : Theme.moveText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .accessibilityElement(children: .combine)
-            Hairline().padding(.top, 10)
             HStack(alignment: .top, spacing: 12) {
                 cell("Strength", d.strength.isEmpty ? "—" : "\(Format.whole(d.strengthMinutes)) min", strengthSub(d),
                      r.strength ? Theme.moveText : Theme.ink)
-                cell("Steps", d.steps > 0 ? Format.whole(d.steps) : "—", stepsSub(d), r.steps ? Theme.moveText : Theme.ink)
                 cell("Top heart rate", d.maxHeartRate.map { "\(Format.whole($0)) bpm" } ?? "—", heartSub(d),
                      r.heartRate ? Theme.moveText : Theme.ink)
             }
-            .padding(.top, 10)
+            Hairline().padding(.top, 10).padding(.bottom, 10)
+            // The steps, big in the bottom-left corner, with what made the day active after the date.
+            DayReadout(title: "\(day.weekdayName), \(day.shortTitle)\(day == today ? " · today" : "")",
+                       value: d.steps > 0 ? Format.whole(d.steps) : "—",
+                       unit: d.steps >= Double(plans.activeSteps) || d.steps <= 0 ? "steps" : "steps · \(stepsSub(d))",
+                       color: r.steps ? Theme.moveText : Theme.ink,
+                       tag: what.isEmpty ? (day == today ? "Nothing yet" : "Rest day") : what.joined(separator: " · "),
+                       tagColor: what.isEmpty ? Theme.muted : Theme.moveText)
         }
     }
 

@@ -335,9 +335,8 @@ private struct WeighInsPage: View {
             .accessibilityLabel("Dot sizes: \(legend)")
             .padding(.top, 2)
 
+            Spacer(minLength: 8)
             WeighInDetail(log: log, plan: plan, unit: unit, day: shown, last: yearEnd)
-                .padding(.top, 8)
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -516,14 +515,6 @@ private struct WeighInDetail: View {
         let change = log.change(.weight, from: jan1, through: last)
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(day.weekdayName), \(day.shortTitle)").font(.system(size: 17))
-                Spacer()
-                Text(w.map { weighIn($0) } ?? "No weigh-in").font(.system(size: 17, weight: .light))
-            }
-            .foregroundStyle(Theme.ink)
-            .accessibilityElement(children: .combine)
-            Hairline().padding(.top, 10)
             HStack(alignment: .top, spacing: 12) {
                 cell("Week of \(weekStart.shortTitle)", week.value.map { unit.number($0) } ?? "—",
                      sub(weekStart, weekStart.adding(days: 6), count: week.count), Theme.ink)
@@ -533,12 +524,14 @@ private struct WeighInDetail: View {
                      firstInYear.map { "since \(monthLong[$0.day.month - 1])" } ?? "",
                      change.map { isGood($0, plan: plan) ? Theme.weight : Theme.ink } ?? Theme.ink)
             }
-            .padding(.top, 10)
+            Hairline().padding(.top, 10).padding(.bottom, 10)
+            // The weigh-in, big in the bottom-left corner.
+            DayReadout(title: "\(day.weekdayName), \(day.shortTitle)",
+                       value: w.map { unit.number($0.kg) } ?? "—",
+                       unit: w.map { (x: WeighIn) -> String in
+                           unit.rawValue + (x.bodyFat.map { " · \(String(format: "%.1f", $0))% fat" } ?? "")
+                       } ?? "no weigh-in")
         }
-    }
-
-    private func weighIn(_ w: WeighIn) -> String {
-        unit.text(w.kg) + (w.bodyFat.map { " · \(String(format: "%.1f", $0))% fat" } ?? "")
     }
 
     private func count(_ n: Int) -> String { n == 0 ? "no weigh-ins" : "\(n) weigh-in\(n == 1 ? "" : "s")" }

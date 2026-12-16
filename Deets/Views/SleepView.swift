@@ -234,6 +234,9 @@ private struct SleepNightsPage: View {
         let last = min(today.adding(days: -1), Day(year: year, month: 12, day: 31))
         let stretch = all.stretch(plan, from: jan1, through: last)
         let target = Format.whole(plan.target)
+        // The picked night, or the last one; shown big at the bottom.
+        let shown: Day? = picked.flatMap { (d: Day) -> Day? in d.year == year && d <= last ? d : nil }
+            ?? (last >= jan1 ? last : nil)
 
         VStack(alignment: .leading, spacing: 0) {
             if all.isEmpty && !loaded {
@@ -277,7 +280,7 @@ private struct SleepNightsPage: View {
 
                 VStack(spacing: 0) {
                     ForEach(1...12, id: \.self) { month in
-                        ScoreMonthRow(year: year, month: month, all: all, plan: plan, last: last, selected: picked)
+                        ScoreMonthRow(year: year, month: month, all: all, plan: plan, last: last, selected: shown)
                     }
                 }
                 .overlay {
@@ -298,14 +301,11 @@ private struct SleepNightsPage: View {
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 6)
 
-                if let picked, picked.year == year, picked <= last {
-                    NightPeriods(all: all, plan: plan, night: picked, last: last)
-                        .padding(.top, 14)
-                } else {
-                    muted("Drag across the dots to see a night.", size: 13).padding(.top, 14)
+                Spacer(minLength: 14)
+                if let shown {
+                    NightPeriods(all: all, plan: plan, night: shown, last: last)
                 }
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -435,7 +435,8 @@ private struct ScoreMonthRow: View {
     }
 }
 
-/// The picked night's score, and how its week, month and year did against the plan.
+/// How the picked night's week, month and year did against the plan, then the night's score, big in
+/// the bottom-left corner.
 private struct NightPeriods: View {
     let all: SleepNights
     let plan: SleepPlan
@@ -447,22 +448,22 @@ private struct NightPeriods: View {
         let week = all.stretch(plan, from: night.weekStart, through: min(last, night.weekStart.adding(days: 6)))
         let month = all.stretch(plan, from: monthStart, through: min(last, SleepPeriods.monthEnd(monthStart)))
         let year = all.stretch(plan, from: Day(year: night.year, month: 1, day: 1), through: last)
+        let score = all.value(.score, on: night)
+        let asleep = all[night].map { (n: SleepNight) -> String in
+            let m = Int(n.asleep.rounded())
+            return "\(m / 60) h \(m % 60) m asleep"
+        }
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(night.weekdayName), \(night.shortTitle) night").font(.system(size: 17))
-                Spacer()
-                Text(all.value(.score, on: night).map { "Score \(Format.whole($0))" } ?? "No score")
-                    .font(.system(size: 17, weight: .light))
-            }
-            .foregroundStyle(Theme.ink)
-            .accessibilityElement(children: .combine)
-            Hairline().padding(.top, 10)
             HStack(alignment: .top, spacing: 16) {
                 cell("Its week", week)
                 cell(fullMonthNames[night.month - 1], month)
                 cell(String(night.year), year)
             }
-            .padding(.top, 10)
+            Hairline().padding(.top, 10).padding(.bottom, 10)
+            DayReadout(title: "\(night.weekdayName), \(night.shortTitle) night",
+                       value: score.map { Format.whole($0) } ?? "—",
+                       unit: score == nil ? (asleep ?? "no score") : (asleep.map { "score · \($0)" } ?? "score"),
+                       color: score.map { plan.meets($0) } == true ? Theme.sleep : Theme.ink)
         }
     }
 
