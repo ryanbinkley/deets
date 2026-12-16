@@ -1,18 +1,24 @@
 import SwiftUI
 import DeetsCore
 
-/// A year of meditation from Apple Health: one row per month, one dot per day. A small violet dot
+/// The pages inside Meditate.
+enum MeditationPage: String, CaseIterable {
+    case sessions = "Sessions", trend = "Trend"
+}
+
+/// Sessions: a year of meditation from Apple Health: one row per month, one dot per day. A small violet dot
 /// is one session, a bigger one two (or more); a missed day is left blank. Tap or drag across the
 /// year to see a day's sessions. Above the year, the plan (sessions or minutes a month or a year).
 ///
 /// Like History, the page doesn't scroll: the month rows give a little on shorter phones and the
-/// day's sessions take the room that's left.
+/// day's sessions take the room that's left. Trend: the year's running total against the plan.
 struct MeditationView: View {
     @ObservedObject private var health = MindfulHealth.shared
     @Environment(\.scenePhase) private var scenePhase
     // Saved under its first name, from when plans here were called goals.
     @AppStorage("meditationGoal") private var planJSON = ""
 
+    @State private var page: MeditationPage = .sessions
     @State private var year = AppClock.today.year
     @State private var selected: Day?
     @State private var editingPlan = false
@@ -28,16 +34,10 @@ struct MeditationView: View {
         let firstYear = min(days.firstDay?.year ?? today.year, today.year)
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Meditation").font(.system(size: 17, weight: .semibold))
-                Spacer()
-                if health.access == .asked {
-                    YearPicker(year: $year, first: firstYear, last: today.year)
-                }
-            }
-            .foregroundStyle(Theme.ink)
-            .frame(height: 44)
-            .padding(.horizontal, 24)
+            header(firstYear: firstYear, today: today)
+                .foregroundStyle(Theme.ink)
+                .frame(height: 44)
+                .padding(.horizontal, 24)
 
             switch health.access {
             case .unavailable:
@@ -49,9 +49,15 @@ struct MeditationView: View {
                 }
                 Spacer()
             case .asked:
-                yearView(days, today: today)
-                    .padding(.horizontal, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                TabView(selection: $page) {
+                    yearView(days, today: today)
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .tag(MeditationPage.sessions)
+                    MeditationTrendPage(days: days, plan: plan, today: today, onPlan: { editingPlan = true })
+                        .tag(MeditationPage.trend)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
         .onChange(of: year) { _, _ in selected = nil }
@@ -63,6 +69,38 @@ struct MeditationView: View {
             MeditationPlanView(start: plan ?? MeditationPlan.suggested(measure: .sessions, period: .month, days: days, today: today),
                                isNew: plan == nil, days: days, today: today,
                                onSave: save, onRemove: { planJSON = "" })
+        }
+    }
+
+    /// Sessions · Trend, like the other sections, then the year: a picker on Sessions, this year on Trend.
+    @ViewBuilder private func header(firstYear: Int, today: Day) -> some View {
+        HStack(spacing: 0) {
+            if health.access == .asked {
+                HStack(spacing: 14) {
+                    ForEach(MeditationPage.allCases, id: \.self) { item in
+                        Button { withAnimation(.easeOut(duration: 0.3)) { page = item } } label: {
+                            Text(item.rawValue)
+                                .font(.system(size: 17, weight: page == item ? .semibold : .regular))
+                                .foregroundStyle(page == item ? Theme.ink : Theme.muted)
+                                .lineLimit(1)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.rawValue)
+                        .accessibilityAddTraits(page == item ? .isSelected : [])
+                    }
+                }
+                Spacer(minLength: 6)
+                if page == .sessions {
+                    YearPicker(year: $year, first: firstYear, last: today.year)
+                } else {
+                    Text(String(today.year)).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.muted)
+                }
+            } else {
+                Text("Meditation").font(.system(size: 17, weight: .semibold))
+                Spacer()
+            }
         }
     }
 

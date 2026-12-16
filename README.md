@@ -20,7 +20,9 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
 - **Meditate**: a year of meditation sessions read from Apple Health (Mindful Minutes, which TM and
   most meditation apps write): a small violet dot for one session, a bigger one for two, blank for a
   missed day. Tap or drag for a day's sessions. An optional plan: sessions or minutes a month or a year,
-  with how far ahead or behind an even pace. Read only, kept in memory, never copied to iCloud.
+  with how far ahead or behind an even pace. **Trend** is the year's running total (hours, or sessions
+  on a sessions plan) against the plan's line, projected to Dec 31 at the last 13 weeks' pace, with
+  each week's bars, like Drinks' Trends. Read only, kept in memory, never copied to iCloud.
   Settings → Sections hides it.
 - **Sleep**: progress against four plans (sleep score, deep + REM, efficiency and lowest heart
   rate), each with its own number and its own share of nights. **Nights** is a year of dots

@@ -89,11 +89,147 @@ struct TrendsView: View {
     }
 }
 
+// MARK: - Meditation's trend
+
+/// Meditation's year so far against its plan, laid out like Drinks' Trends: the running total
+/// (in hours, or in sessions on a sessions plan), the projection to Dec 31 at the last 13 weeks'
+/// pace, each week, and a few numbers. A monthly plan counts twelve times over for the year.
+struct MeditationTrendPage: View {
+    let days: MeditationDays
+    let plan: MeditationPlan?
+    let today: Day
+    let onPlan: () -> Void
+
+    @State private var scrubDay: Int?
+    @State private var scrubWeek: Int?
+
+    var body: some View {
+        let sessions = plan?.measure == .sessions
+        let unit = sessions ? "sessions" : "hours"
+        let year = today.year
+        let totals = DayTotals(days.byDay.map { (item: (key: Day, value: [MeditationSession])) -> (Day, Double) in
+            (item.key, sessions ? Double(item.value.count) : item.value.reduce(0.0) { $0 + $1.minutes } / 60)
+        })
+        let yearPlan: Double = plan.map { (p: MeditationPlan) -> Double in
+            (p.period == .year ? p.amount : p.amount * 12) / (p.measure == .minutes ? 60 : 1)
+        } ?? 0
+        let t = TrendSummary(totals: totals, annualPlan: yearPlan, year: year, today: today)
+        let amount: (Double) -> String = sessions ? { (v: Double) -> String in Format.whole(v) }
+                                                  : { (v: Double) -> String in Format.amount(v) }
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(Format.whole(t.projectedYearEnd))
+                        .font(.system(size: 72, weight: .ultraLight))
+                        .tracking(-3)
+                        .foregroundStyle(Theme.meditate)
+                    Text("\(unit) projected").font(.system(size: 17, weight: .light)).foregroundStyle(Theme.muted)
+                }
+                .padding(.top, 10)
+                Text(sentence(t, unit: unit, sessions: sessions))
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                planLink(unit: unit)
+                    .padding(.top, 4)
+
+                YearChart(trend: t, scrubDay: $scrubDay, color: Theme.meditate, showsPlan: plan != nil,
+                          amount: amount, noun: unit)
+                    .frame(height: 190)
+                    .padding(.top, 10)
+
+                SectionLabel("Each week · \(String(year))").padding(.top, 20)
+                HStack(spacing: 14) {
+                    KeyItem(text: plan == nil ? "meditated" : "on plan") {
+                        Rectangle().fill(Theme.meditate).frame(width: 8, height: 8)
+                    }
+                    if plan != nil {
+                        KeyItem(text: "not") { Rectangle().fill(Theme.dot).frame(width: 8, height: 8) }
+                    }
+                    KeyItem(text: "average") { Rectangle().fill(Theme.ink).frame(width: 14, height: 1.25) }
+                    if plan != nil {
+                        KeyItem(text: "Plan") { DashLine().stroke(Theme.ink, style: Theme.planStroke).frame(width: 14, height: 1.25) }
+                    }
+                }
+                .padding(.top, 6)
+                WeeklyChart(trend: t, showWHO: false, scrubWeek: $scrubWeek, color: Theme.meditate,
+                            showsPlan: plan != nil, unit: unit, zero: "no sessions", amount: amount)
+                    .frame(height: 140)
+                    .padding(.top, 8)
+
+                Hairline().padding(.top, 14)
+                HStack(alignment: .top, spacing: 12) {
+                    Stat(value: "\(t.trackedDays - t.dryDays)", label: "days meditated of \(t.trackedDays)")
+                    Stat(value: changeText(t.changeVsLastYear), label: "vs. this time \(String(year - 1))")
+                    Stat(value: "\(Self.longestRun(t.daily))", label: "longest run, days")
+                }
+                .padding(.top, 16)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+    }
+
+    /// "At your last 13 weeks’ pace of 2.4 hours a week, you’ll finish the year 12 hours past your plan."
+    private func sentence(_ t: TrendSummary, unit: String, sessions: Bool) -> String {
+        let pace = sessions ? Format.amount(t.weeklyPace) : String(format: "%.1f", t.weeklyPace)
+        let lead = "At your last 13 weeks’ pace of \(pace) \(unit) a week, you’ll finish the year"
+        guard plan != nil else { return "\(lead) with about \(Format.whole(t.projectedYearEnd)) \(unit)." }
+        let diff = Int(t.projectedDifference.rounded())
+        if diff == 0 { return "\(lead) right on your plan." }
+        return "\(lead) \(Format.whole(Double(abs(diff)))) \(unit) \(diff > 0 ? "past" : "short of") your plan."
+    }
+
+    /// "Plan: 240 hours a year ›", or a way to make one.
+    private func planLink(unit: String) -> some View {
+        let text: String
+        if let plan {
+            let yearly = plan.period == .month ? " (\(MeditationPlan.amountText(plan.amount * 12, plan.measure)) a year)" : ""
+            text = "Plan: \(plan.title)\(yearly)"
+        } else {
+            text = "Make a plan to see the year against it"
+        }
+        return Button(action: onPlan) {
+            HStack(spacing: 6) {
+                Text(text).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+            }
+            .font(.system(size: 13, weight: .light))
+            .foregroundStyle(Theme.muted)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+    }
+
+    /// The most days in a row with something counted.
+    static func longestRun(_ daily: [Double]) -> Int {
+        var best = 0, run = 0
+        for v in daily {
+            if v > 0 {
+                run += 1
+                best = max(best, run)
+            } else {
+                run = 0
+            }
+        }
+        return best
+    }
+}
+
 /// What the running-total chart shows for the day under a finger: the date, the total so far (or,
 /// ahead of today, the projection) and the plan.
 private struct ScrubReadout: View {
     let trend: TrendSummary
     let day: Int
+    let color: Color
+    let showsPlan: Bool
+    let amount: (Double) -> String
 
     var body: some View {
         let t = trend
@@ -101,11 +237,13 @@ private struct ScrubReadout: View {
         let plan = t.annualPlan * Double(day) / Double(t.daysInYear)
         let isPast = day <= t.daily.count
         let estimated = day <= t.estimatedDays
-        let actual: String = isPast ? (estimated ? "about " : "") + Format.amount(t.daily.prefix(day).reduce(0, +)) : "about " + Format.whole(projected(t, day: day))
+        let actual: String = isPast ? (estimated ? "about " : "") + amount(t.daily.prefix(day).reduce(0, +)) : "about " + Format.whole(projected(t, day: day))
         VStack(alignment: .leading, spacing: 2) {
             Text(date).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink)
-            Text("\(actual) \(isPast ? (estimated ? "so far, estimated" : "so far") : "projected")").font(.system(size: 12)).foregroundStyle(Theme.accent)
-            Text("\(isPast ? Format.amount(plan) : Format.whole(plan)) plan").font(.system(size: 12, weight: .light)).foregroundStyle(Theme.ink)
+            Text("\(actual) \(isPast ? (estimated ? "so far, estimated" : "so far") : "projected")").font(.system(size: 12)).foregroundStyle(color)
+            if showsPlan {
+                Text("\(isPast ? amount(plan) : Format.whole(plan)) plan").font(.system(size: 12, weight: .light)).foregroundStyle(Theme.ink)
+            }
         }
         .fixedSize()
         .accessibilityElement(children: .combine)
@@ -199,43 +337,54 @@ private struct MonthLetters: View {
 private struct YearChart: View {
     let trend: TrendSummary
     @Binding var scrubDay: Int?
+    /// Tangerine for Drinks, violet for Meditation.
+    var color: Color = Theme.accent
+    /// Without a plan there's no dashed line or plan number.
+    var showsPlan = true
+    var amount: (Double) -> String = Format.amount
+    var noun = "standard drinks"
 
     var body: some View {
         GeometryReader { geo in
-            let layout = YearChartLayout(trend: trend, width: geo.size.width, height: geo.size.height)
+            let layout = YearChartLayout(trend: trend, width: geo.size.width, height: geo.size.height, amount: amount)
+            let labels = layout.labels.filter { showsPlan || $0.role != .plan }
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, _ in
                     ctx.stroke(Path(Segment(DeetsCore.Point(0, layout.baseline + 0.5), DeetsCore.Point(layout.plotWidth, layout.baseline + 0.5))),
                                with: .color(Theme.line), lineWidth: 1)
-                    ctx.stroke(Path(layout.planLine), with: .color(Theme.ink), style: Theme.planStroke)
+                    if showsPlan {
+                        ctx.stroke(Path(layout.planLine), with: .color(Theme.ink), style: Theme.planStroke)
+                    }
                     // Our estimate from before they started tracking is drawn lighter.
                     let line = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
                     let split = min(layout.estimatedPoints, layout.actual.count - 1)
                     if split > 0 {
-                        ctx.stroke(Path(polyline: Array(layout.actual[0...split])), with: .color(Theme.accent.opacity(0.35)), style: line)
-                        ctx.stroke(Path(polyline: Array(layout.actual[split...])), with: .color(Theme.accent), style: line)
+                        ctx.stroke(Path(polyline: Array(layout.actual[0...split])), with: .color(color.opacity(0.35)), style: line)
+                        ctx.stroke(Path(polyline: Array(layout.actual[split...])), with: .color(color), style: line)
                     } else {
-                        ctx.stroke(Path(polyline: layout.actual), with: .color(Theme.accent), style: line)
+                        ctx.stroke(Path(polyline: layout.actual), with: .color(color), style: line)
                     }
                     if let p = layout.projection {
-                        ctx.stroke(Path(p), with: .color(Theme.accent), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 4]))
+                        ctx.stroke(Path(p), with: .color(color), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 4]))
                     }
-                    for label in layout.labels {
+                    for label in labels {
                         if let leader = label.leader {
                             ctx.stroke(Path(leader), with: .color(Theme.muted), lineWidth: 0.75)
                         }
                     }
                     if let now = layout.current {
-                        ctx.fill(dot(now, 3.5), with: .color(Theme.accent))
+                        ctx.fill(dot(now, 3.5), with: .color(color))
                     }
-                    ctx.fill(dot(layout.planLine.b, 3.5), with: .color(Theme.paper))
-                    ctx.stroke(dot(layout.planLine.b, 3.5), with: .color(Theme.ink), lineWidth: 1.25)
+                    if showsPlan {
+                        ctx.fill(dot(layout.planLine.b, 3.5), with: .color(Theme.paper))
+                        ctx.stroke(dot(layout.planLine.b, 3.5), with: .color(Theme.ink), lineWidth: 1.25)
+                    }
                     if let p = layout.projection {
                         ctx.fill(dot(p.b, 3.5), with: .color(Theme.paper))
-                        ctx.stroke(dot(p.b, 3.5), with: .color(Theme.accent), lineWidth: 1.5)
+                        ctx.stroke(dot(p.b, 3.5), with: .color(color), lineWidth: 1.5)
                     }
                 }
-                ForEach(layout.labels) { label in
+                ForEach(labels) { label in
                     ChartLabelView(label: label)
                 }
                 .opacity(scrubDay == nil ? 1 : 0.25)
@@ -248,23 +397,25 @@ private struct YearChart: View {
                         rule.move(to: CGPoint(x: x, y: x < 110 ? 52 : 4))
                         rule.addLine(to: CGPoint(x: x, y: layout.baseline))
                         ctx.stroke(rule, with: .color(Theme.muted), lineWidth: 0.75)
-                        let plan = trend.annualPlan * Double(day) / Double(trend.daysInYear)
-                        let planDot = DeetsCore.Point(x, layout.y(plan))
-                        ctx.fill(dot(planDot, 4), with: .color(Theme.paper))
-                        ctx.stroke(dot(planDot, 4), with: .color(Theme.ink), lineWidth: 1.25)
+                        if showsPlan {
+                            let plan = trend.annualPlan * Double(day) / Double(trend.daysInYear)
+                            let planDot = DeetsCore.Point(x, layout.y(plan))
+                            ctx.fill(dot(planDot, 4), with: .color(Theme.paper))
+                            ctx.stroke(dot(planDot, 4), with: .color(Theme.ink), lineWidth: 1.25)
+                        }
                         let isPast = day <= trend.daily.count
                         let value = isPast ? trend.daily.prefix(day).reduce(0, +) : projected(trend, day: day)
                         let actualDot = DeetsCore.Point(x, layout.y(value))
                         if isPast {
-                            ctx.fill(dot(actualDot, 4.5), with: .color(Theme.accent))
+                            ctx.fill(dot(actualDot, 4.5), with: .color(color))
                         } else {
                             ctx.fill(dot(actualDot, 4), with: .color(Theme.paper))
-                            ctx.stroke(dot(actualDot, 4), with: .color(Theme.accent), lineWidth: 1.5)
+                            ctx.stroke(dot(actualDot, 4), with: .color(color), lineWidth: 1.5)
                         }
                     }
                     .allowsHitTesting(false)
                     // In the empty corner above the lines, so nothing else on the screen moves.
-                    ScrubReadout(trend: trend, day: day)
+                    ScrubReadout(trend: trend, day: day, color: color, showsPlan: showsPlan, amount: amount)
                         .padding(.top, 2)
                         .allowsHitTesting(false)
                 }
@@ -279,7 +430,7 @@ private struct YearChart: View {
             .sensoryFeedback(.selection, trigger: scrubDay.map { $0 / 7 })
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Running total for \(String(trend.year)): \(Format.amount(trend.yearToDate)) so far against a plan of \(Format.whole(trend.annualPlan)), projected to finish at \(Format.whole(trend.projectedYearEnd)).")
+        .accessibilityLabel("Running total of \(noun) for \(String(trend.year)): \(amount(trend.yearToDate)) so far\(showsPlan ? " against a plan of \(Format.whole(trend.annualPlan))" : ""), projected to finish at \(Format.whole(trend.projectedYearEnd)).")
     }
 }
 
@@ -311,6 +462,12 @@ private struct WeeklyChart: View {
     let trend: TrendSummary
     let showWHO: Bool
     @Binding var scrubWeek: Int?
+    /// Weeks over the weekly plan: tangerine on Drinks (too much), violet on Meditation (on plan).
+    var color: Color = Theme.accent
+    var showsPlan = true
+    var unit = "drinks"
+    var zero = "dry week"
+    var amount: (Double) -> String = Format.amount
 
     /// Where a week sits across the chart, matching the bars.
     private func center(_ w: TrendSummary.Week, width: Double) -> Double {
@@ -328,10 +485,12 @@ private struct WeeklyChart: View {
                     if showWHO {
                         ctx.stroke(hLine(layout.whoY), with: .color(Theme.dot), lineWidth: 1)
                     }
-                    ctx.stroke(hLine(layout.planY), with: .color(Theme.ink), style: Theme.planStroke)
+                    if showsPlan {
+                        ctx.stroke(hLine(layout.planY), with: .color(Theme.ink), style: Theme.planStroke)
+                    }
                     for bar in layout.bars {
                         let r = CGRect(x: bar.frame.x, y: bar.frame.y, width: bar.frame.width, height: bar.frame.height)
-                        ctx.fill(Path(r), with: .color((bar.isOver ? Theme.accent : Theme.dot).opacity(bar.isEstimated ? 0.4 : 1)))
+                        ctx.fill(Path(r), with: .color((bar.isOver ? color : Theme.dot).opacity(bar.isEstimated ? 0.4 : 1)))
                     }
                     ctx.stroke(Path(polyline: layout.average), with: .color(Theme.ink),
                                style: StrokeStyle(lineWidth: 1.25, lineJoin: .round))
@@ -348,7 +507,7 @@ private struct WeeklyChart: View {
                         ctx.stroke(rule, with: .color(Theme.ink), lineWidth: 1)
                     }
                     .allowsHitTesting(false)
-                    WeekCallout(week: w, plan: trend.weeklyPlan)
+                    WeekCallout(week: w, plan: trend.weeklyPlan, color: color, unit: unit, zero: zero, amount: amount)
                         .fixedSize()
                         .position(x: min(max(x, 62), geo.size.width - 62), y: 14)
                         .allowsHitTesting(false)
@@ -366,7 +525,7 @@ private struct WeeklyChart: View {
             .sensoryFeedback(.selection, trigger: scrubWeek)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Weekly standard drinks for \(String(trend.year)), against a weekly plan of \(Format.amount(trend.weeklyPlan)).")
+        .accessibilityLabel("Weekly \(unit == "drinks" ? "standard drinks" : unit) for \(String(trend.year))\(showsPlan ? ", against a weekly plan of \(amount(trend.weeklyPlan))" : "").")
     }
 }
 
@@ -374,15 +533,19 @@ private struct WeeklyChart: View {
 private struct WeekCallout: View {
     let week: TrendSummary.Week
     let plan: Double
+    let color: Color
+    let unit: String
+    let zero: String
+    let amount: (Double) -> String
 
     var body: some View {
-        let amount: String = week.isFuture ? "not yet"
-            : week.isEstimated ? "about \(Format.amount(week.amount)), estimated"
-            : week.amount > 0 ? "\(Format.amount(week.amount)) drinks" : "dry week"
+        let text: String = week.isFuture ? "not yet"
+            : week.isEstimated ? "about \(amount(week.amount)), estimated"
+            : week.amount > 0 ? "\(amount(week.amount)) \(unit)" : zero
         HStack(spacing: 6) {
             Text("Week of \(week.start.shortTitle)").font(.system(size: 12, weight: .light))
-            Text(amount).font(.system(size: 12, weight: .medium))
-                .foregroundStyle(!week.isFuture && Format.isOver(week.amount, plan: plan) ? Theme.accent : Theme.paper)
+            Text(text).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(!week.isFuture && Format.isOver(week.amount, plan: plan) ? color : Theme.paper)
         }
         .foregroundStyle(Theme.paper)
         .padding(.horizontal, 10)

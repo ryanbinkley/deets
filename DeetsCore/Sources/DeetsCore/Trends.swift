@@ -275,7 +275,10 @@ public struct YearChartLayout: Sendable {
     /// The height for a running total.
     public func y(_ v: Double) -> Double { baseline - v / top * plotHeight }
 
-    public init(trend t: TrendSummary, width: Double, height: Double, gutter: Double = 44) {
+    /// `amount` writes the running total ("235.6" by default; Meditation's sessions are whole).
+    public init(trend t: TrendSummary, width: Double, height: Double, gutter: Double = 44,
+                amount: (Double) -> String = Format.amount) {
+        let totalText = amount(t.yearToDate)
         let pw = width - gutter
         let b = height - 24
         let h = b - 14
@@ -313,7 +316,7 @@ public struct YearChartLayout: Sendable {
         if let p = proj {
             ends.append(End(role: .projection, y: p.b.y, text: Format.whole(t.projectedYearEnd), height: lh, top: p.b.y - lh / 2))
         } else if !t.isCurrentYear && !t.daily.isEmpty {
-            ends.append(End(role: .total, y: end.y, text: Format.amount(t.yearToDate), height: lh, top: end.y - lh / 2))
+            ends.append(End(role: .total, y: end.y, text: totalText, height: lh, top: end.y - lh / 2))
         }
         // The plan label has a second, smaller line reading "plan".
         ends.append(End(role: .plan, y: plan.b.y, text: Format.whole(t.annualPlan), height: lh + 10, top: plan.b.y - lh / 2))
@@ -354,7 +357,7 @@ public struct YearChartLayout: Sendable {
             for p in [dot, plan.b] + (proj.map { [$0.b] } ?? []) {
                 taken.append(Rect(x: p.x - 4.5, y: p.y - 4.5, width: 9, height: 9))
             }
-            let text = Format.amount(t.yearToDate)
+            let text = totalText
             let w = ChartText.width(text)
             func isClear(_ r: Rect) -> Bool {
                 guard r.minX >= 0, r.maxX <= pw - 3, r.minY >= -18, r.maxY <= b - 2 else { return false }

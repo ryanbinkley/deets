@@ -120,6 +120,15 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         sleep(1)
         snap("43-meditation-swiped")
+        // The year's running total against the plan.
+        app.buttons["Trend"].tap()
+        XCTAssertTrue(app.staticTexts["hours projected"].waitForExistence(timeout: 5)
+                      || app.staticTexts["sessions projected"].waitForExistence(timeout: 2))
+        sleep(1)
+        snap("44-meditation-trend")
+        app.swipeUp()
+        sleep(1)
+        snap("45-meditation-trend-scrolled")
 
         // Sleep, from (made-up) Apple Health nights with Oura scores: a year of nights by score, the
         // plans, then the trend by year, all time, week and month against them.
