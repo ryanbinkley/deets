@@ -15,3 +15,5 @@ private/
 # Python caches
 __pycache__/
 *.pyc
+# Scratch list written by the Codex audit workflow
+.codex-audit/
