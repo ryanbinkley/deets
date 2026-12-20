@@ -73,7 +73,54 @@ struct RootView: View {
         }
     }
 
+    /// The body comes in parts, so each is small enough for the compiler to check in time.
     var body: some View {
+        covers
+            .task {
+                // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
+                // Someone who came to follow a partner isn't asked to make a plan of their own.
+                if (!onboarded && !AppClock.isDemo && !following.isFollowing) || AppClock.has("-onboarding") { showOnboarding = true }
+                handlePending()
+                refreshSystemHooks()
+                // Start reading sleep, activity and weight now, so they're there when their sections are opened.
+                if showSleep { Task { await SleepData.refresh() } }
+                if showActivity { Task { await ActivityHealth.shared.refresh() } }
+                if showWeight { Task { await WeightHealth.shared.refresh() } }
+                // Shared first launches that couldn't be sent yet (testing builds only).
+                Task { await TesterUploads.shared.flush() }
+                // Partners get the latest; the people this iPhone follows are checked for theirs.
+                Task { await Sharing.shared.sendIfDue() }
+                Task { await following.refreshAll() }
+            }
+            .task(id: toast) {
+                guard toast != nil else { return }
+                try? await Task.sleep(for: .seconds(4))
+                toast = nil
+            }
+            .onChange(of: actions.pending) { _, _ in handlePending() }
+            .onChange(of: entries.count) { _, _ in
+                refreshSystemHooks()
+                Task { await Sharing.shared.sendIfDue(force: true) }
+            }
+            // Opening an invite on a fresh install goes straight to their Deets, not first launch.
+            .onChange(of: following.shares.count) { _, _ in
+                if !onboarded && following.isFollowing { showOnboarding = false }
+            }
+            .onChange(of: overrides.count) { _, _ in refreshSystemHooks() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    refreshSystemHooks()
+                    if showSleep { Task { await SleepData.refresh() } }
+                    if showActivity { Task { await ActivityHealth.shared.refresh() } }
+                    if showWeight { Task { await WeightHealth.shared.refresh() } }
+                    Task { await Sharing.shared.sendIfDue() }
+                    Task { await following.refreshAll() }
+                }
+            }
+    }
+
+    /// The sections (or the Deets being followed) with the bar along the bottom.
+    private var screen: some View {
         VStack(spacing: 0) {
             if followOnly, let shown = following.showing ?? following.shares.first {
                 FollowedView(share: shown, onTrackYourself: { showOnboarding = true })
@@ -115,76 +162,56 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
-        .sheet(item: $logRequest) { request in LogView(initialDay: request.day) }
-        .sheet(isPresented: $showSettings, onDismiss: {
-            // Make a plan from Settings opens once Settings has closed.
-            if planMakerAfterSettings { planMakerAfterSettings = false; showPlanMaker = true }
-            if adjustAfterSettings { adjustAfterSettings = false; adjusting = PlanRecordStore.current(records)?.record }
-            if let shared = sharedAfterSettings { sharedAfterSettings = nil; following.showing = shared }
-        }) {
-            SettingsView(onMakePlan: { planMakerAfterSettings = true; showSettings = false },
-                         onAdjustPlan: { adjustAfterSettings = true; showSettings = false },
-                         onOpenShared: { (f: FollowedShare) in sharedAfterSettings = f; showSettings = false })
-        }
-        .fullScreenCover(item: Binding(get: { followOnly ? nil : following.showing },
-                                       set: { (f: FollowedShare?) in following.showing = f })) { (f: FollowedShare) in
-            FollowedView(share: f, onDone: { following.showing = nil })
-        }
-        .alert(following.problem ?? "", isPresented: Binding(get: { following.problem != nil },
-                                                            set: { (shown: Bool) in if !shown { following.problem = nil } })) {
-            Button("OK", role: .cancel) {}
-        }
-        .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
-        .fullScreenCover(isPresented: $showOnboarding, onDismiss: { refreshSystemHooks(); tab = .today }) {
-            FirstLaunchView(includeCheckIns: true)
-        }
-        .fullScreenCover(isPresented: $showPlanMaker, onDismiss: { tab = .today }) { FirstLaunchView(includeCheckIns: false) }
-        .fullScreenCover(item: $adjusting, onDismiss: { tab = .today }) { record in
-            if let plan = record.plan {
-                FirstLaunchView(editing: plan, answers: record.answers)
+    }
+
+    /// Log a drink, Settings, and someone's shared Deets.
+    private var presented: some View {
+        screen
+            .sheet(item: $logRequest) { request in LogView(initialDay: request.day) }
+            .sheet(isPresented: $showSettings, onDismiss: {
+                // Make a plan from Settings opens once Settings has closed.
+                if planMakerAfterSettings { planMakerAfterSettings = false; showPlanMaker = true }
+                if adjustAfterSettings { adjustAfterSettings = false; adjusting = PlanRecordStore.current(records)?.record }
+                if let shared = sharedAfterSettings { sharedAfterSettings = nil; following.showing = shared }
+            }) {
+                SettingsView(onMakePlan: { planMakerAfterSettings = true; showSettings = false },
+                             onAdjustPlan: { adjustAfterSettings = true; showSettings = false },
+                             onOpenShared: { (f: FollowedShare) in sharedAfterSettings = f; showSettings = false })
             }
-        }
-        .task {
-            // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
-            // Someone who came to follow a partner isn't asked to make a plan of their own.
-            if (!onboarded && !AppClock.isDemo && !following.isFollowing) || AppClock.has("-onboarding") { showOnboarding = true }
-            handlePending()
-            refreshSystemHooks()
-            // Start reading sleep, activity and weight now, so they're there when their sections are opened.
-            if showSleep { Task { await SleepData.refresh() } }
-            if showActivity { Task { await ActivityHealth.shared.refresh() } }
-            if showWeight { Task { await WeightHealth.shared.refresh() } }
-            // Shared first launches that couldn't be sent yet (testing builds only).
-            Task { await TesterUploads.shared.flush() }
-            // Partners get the latest; the people this iPhone follows are checked for theirs.
-            Task { await Sharing.shared.sendIfDue() }
-            Task { await following.refreshAll() }
-        }
-        .task(id: toast) {
-            guard toast != nil else { return }
-            try? await Task.sleep(for: .seconds(4))
-            toast = nil
-        }
-        .onChange(of: actions.pending) { _, _ in handlePending() }
-        .onChange(of: entries.count) { _, _ in
-            refreshSystemHooks()
-            Task { await Sharing.shared.sendIfDue(force: true) }
-        }
-        // Opening an invite on a fresh install goes straight to their Deets, not first launch.
-        .onChange(of: following.shares.count) { _, _ in
-            if !onboarded && following.isFollowing { showOnboarding = false }
-        }
-        .onChange(of: overrides.count) { _, _ in refreshSystemHooks() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                refreshSystemHooks()
-                if showSleep { Task { await SleepData.refresh() } }
-                if showActivity { Task { await ActivityHealth.shared.refresh() } }
-                if showWeight { Task { await WeightHealth.shared.refresh() } }
-                Task { await Sharing.shared.sendIfDue() }
-                Task { await following.refreshAll() }
+            .fullScreenCover(item: sharedCover) { (f: FollowedShare) in
+                FollowedView(share: f, onDone: { following.showing = nil })
             }
-        }
+            .alert(following.problem ?? "", isPresented: problemShown) {
+                Button("OK", role: .cancel) {}
+            }
+    }
+
+    /// Someone's shared Deets over this iPhone's own (unless following is all it does).
+    private var sharedCover: Binding<FollowedShare?> {
+        Binding<FollowedShare?>(
+            get: { followOnly ? nil : following.showing },
+            set: { following.showing = $0 })
+    }
+
+    private var problemShown: Binding<Bool> {
+        Binding<Bool>(
+            get: { following.problem != nil },
+            set: { if !$0 { following.problem = nil } })
+    }
+
+    /// Check-ins, first launch and the plan maker.
+    private var covers: some View {
+        presented
+            .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
+            .fullScreenCover(isPresented: $showOnboarding, onDismiss: { refreshSystemHooks(); tab = .today }) {
+                FirstLaunchView(includeCheckIns: true)
+            }
+            .fullScreenCover(isPresented: $showPlanMaker, onDismiss: { tab = .today }) { FirstLaunchView(includeCheckIns: false) }
+            .fullScreenCover(item: $adjusting, onDismiss: { tab = .today }) { record in
+                if let plan = record.plan {
+                    FirstLaunchView(editing: plan, answers: record.answers)
+                }
+            }
     }
 
     /// Today, History and Trends: their names along the top (with Settings or the year beside

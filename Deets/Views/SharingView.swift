@@ -242,13 +242,7 @@ private struct PartnerSheet: View {
                     if !p.ended {
                         ShareGroup("What they can see") {
                             ForEach(ShareSection.allCases, id: \.self) { (s: ShareSection) in
-                                SectionSwitch(section: s, on: Binding(
-                                    get: { p.sections.contains(s) },
-                                    set: { (on: Bool) in
-                                        var now = Set(p.sections)
-                                        if on { now.insert(s) } else { now.remove(s) }
-                                        sharing.setSections(now, for: p.id)
-                                    }))
+                                SectionSwitch(section: s, on: shows(s, to: p))
                             }
                         }
                         Text("Turning one off takes it out of their copy the next time it updates, in a moment if you’re online.")
@@ -290,6 +284,17 @@ private struct PartnerSheet: View {
             }
         }
         .background(Theme.paper.ignoresSafeArea())
+    }
+
+    /// Whether this person sees a section, switched on or off from here.
+    private func shows(_ s: ShareSection, to p: SharePartner) -> Binding<Bool> {
+        Binding<Bool>(
+            get: { p.sections.contains(s) },
+            set: { (on: Bool) in
+                var now = Set(p.sections)
+                if on { now.insert(s) } else { now.remove(s) }
+                sharing.setSections(now, for: p.id)
+            })
     }
 
     private func detail(_ p: SharePartner) -> String {
