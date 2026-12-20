@@ -65,8 +65,18 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
   violet `#8A4DFF`, sleep cobalt `#2F6BFF`, activity green `#0FA855` (`#1FD173` dark; `#0A8040` for
   small text on white), weight marigold `#F0A000` (`#FFB627` dark).
 - **Settings**: make a new plan, the year's plan, units, DrinkControl import, CSV export.
+- **Sharing** (Settings › Sharing): let accountability partners see your Deets, read-only, with all
+  history. Invite as many people as you like, each with their own switches for Drinks, Meditate,
+  Sleep, Activity and Weight; stop sharing any time. Each partner's copy is compressed and sealed
+  (ChaCha20-Poly1305) with a key only their iPhone has: it travels in the invite link after the
+  "#", so the sharing server (`server/share`) only ever holds bytes it can't open. Invite links work
+  once. Updates go out on opening Deets, after logging, and in the background when Apple Health gets
+  new data (HealthKit background delivery) or every few hours (background refresh), once the phone
+  is unlocked. The partner taps the link and Deets shows the shared sections in the usual screens,
+  with nothing that edits; someone who only follows never sees first launch. See `docs/SHARING.md`.
 - Data stays on the phone and syncs through your own iCloud (SwiftData + CloudKit). No account. The
-  only server is the optional Oura sign-in helper (`server/oura`), which handles sign-in and sees no data.
+  servers are the optional Oura sign-in helper (`server/oura`), which handles sign-in and sees no
+  data, and the sharing server (`server/share`), which holds only sealed copies for partners.
 
 ## How it's built
 
@@ -78,8 +88,10 @@ A minimal iPhone app for counting drinks against a plan, in WHO standard drinks
 | `project.yml` | XcodeGen spec; the Xcode project is generated in CI and never committed. |
 | `.github/workflows/ci.yml` | Core tests → simulator build, UI test and screenshots → TestFlight upload (on `main`). |
 | `server/oura/` | The Oura sign-in helper, a Cloudflare Worker deployed by `.github/workflows/oura-server.yml`. |
+| `server/share/` | The sharing server, a Cloudflare Worker with a Durable Object per share, deployed by `.github/workflows/share-server.yml`. |
 | `docs/APPLE_SETUP.md` | One-time Apple and GitHub setup, doable from an iPad. |
 | `docs/OURA_SETUP.md` | One-time Cloudflare and Oura setup for Connect Oura. |
+| `docs/SHARING.md` | How sharing with partners works, end to end. |
 
 No Mac is needed: GitHub's macOS runners build, test, sign and upload.
 

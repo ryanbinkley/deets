@@ -11,7 +11,8 @@ enum ActivityPage: String, CaseIterable {
 /// day, and the three weekly plans over a week, a month, a year or all time. Pull either page down
 /// to read Apple Health again.
 struct ActivityView: View {
-    @ObservedObject private var health = ActivityHealth.shared
+    @EnvironmentObject private var health: ActivityHealth
+    @Environment(\.readOnly) private var readOnly
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ActivityPlansStore.key) private var plansJSON = ""
     @AppStorage("activityTrendRange") private var rangeRaw = ActivityRange.year.rawValue
@@ -67,7 +68,7 @@ struct ActivityView: View {
                         ActivityPullToRead {
                             ActivityTrendPage(log: log, plans: plans, today: today, range: range,
                                               pick: { (r: ActivityRange) in rangeRaw = r.rawValue },
-                                              onPlans: { editingPlans = true })
+                                              onPlans: { if !readOnly { editingPlans = true } })
                         }
                         .tag(ActivityPage.trend)
                     }
@@ -201,6 +202,7 @@ private struct NoActivityYet: View {
 
 /// A page that fits the screen and can be pulled down to read Apple Health again.
 private struct ActivityPullToRead<Content: View>: View {
+    @Environment(\.readOnly) private var readOnly
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -211,7 +213,9 @@ private struct ActivityPullToRead<Content: View>: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always)
-            .refreshable { await ActivityHealth.shared.refresh(force: true) }
+            .refreshable {
+                if readOnly { await Following.shared.refreshAll() } else { await ActivityHealth.shared.refresh(force: true) }
+            }
         }
     }
 }
@@ -532,6 +536,7 @@ private struct ActivityTrendPage: View {
 
     /// What a period shows: its slots across, the ones drawn, year lines, axis labels and title.
     private struct Layout {
+    @Environment(\.readOnly) private var readOnly
         let slots: Int
         let drawn: [ActivitySlot]
         let separators: [Int]
@@ -690,6 +695,7 @@ private struct ActivityTrendPage: View {
                     .frame(minHeight: 44)
             }
             Spacer(minLength: 4)
+            if !readOnly {
             Button(action: onPlans) {
                 HStack(spacing: 4) {
                     Text("Plans")
@@ -703,6 +709,7 @@ private struct ActivityTrendPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Plans")
             .accessibilityHint("Change your activity plans")
+            }
         }
     }
 

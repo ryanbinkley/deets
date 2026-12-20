@@ -35,6 +35,7 @@ struct RootView: View {
     @Query private var overrides: [UsualOverride]
     @Query private var records: [PlanRecord]
     @ObservedObject private var actions = ActionCenter.shared
+    @ObservedObject private var following = Following.shared
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
     @AppStorage("checkInFrequency") private var frequencyRaw = CheckInFrequency.none.rawValue
     @AppStorage("bedtimeMinutes") private var bedtimeMinutes = Bedtime.defaultMinutes
@@ -59,6 +60,11 @@ struct RootView: View {
     @State private var checkIn: CheckInRequest?
     @State private var toast: String?
     @State private var lastEntry: Entry?
+    /// Someone's shared Deets to open once Settings has closed.
+    @State private var sharedAfterSettings: FollowedShare?
+
+    /// Following someone is all this iPhone does so far: their Deets is the app.
+    private var followOnly: Bool { !onboarded && following.isFollowing && !AppClock.isDemo }
 
     private var sections: [AppSection] {
         AppSection.allCases.filter {
@@ -69,19 +75,23 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Group {
-                switch section {
-                case .drinks: drinks
-                case .meditate: MeditationView()
-                case .sleep: SleepView()
-                case .activity: ActivityView()
-                case .weight: WeightView()
+            if followOnly, let shown = following.showing ?? following.shares.first {
+                FollowedView(share: shown, onTrackYourself: { showOnboarding = true })
+            } else {
+                Group {
+                    switch section {
+                    case .drinks: drinks
+                    case .meditate: MeditationView()
+                    case .sleep: SleepView()
+                    case .activity: ActivityView()
+                    case .weight: WeightView()
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // With only Drinks turned on there's nothing to switch to, so no bar.
-            if sections.count > 1 {
-                SectionBar(section: $section, sections: sections)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // With only Drinks turned on there's nothing to switch to, so no bar.
+                if sections.count > 1 {
+                    SectionBar(section: $section, sections: sections)
+                }
             }
         }
         .background(Theme.paper.ignoresSafeArea())
@@ -110,9 +120,19 @@ struct RootView: View {
             // Make a plan from Settings opens once Settings has closed.
             if planMakerAfterSettings { planMakerAfterSettings = false; showPlanMaker = true }
             if adjustAfterSettings { adjustAfterSettings = false; adjusting = PlanRecordStore.current(records)?.record }
+            if let shared = sharedAfterSettings { sharedAfterSettings = nil; following.showing = shared }
         }) {
             SettingsView(onMakePlan: { planMakerAfterSettings = true; showSettings = false },
-                         onAdjustPlan: { adjustAfterSettings = true; showSettings = false })
+                         onAdjustPlan: { adjustAfterSettings = true; showSettings = false },
+                         onOpenShared: { (f: FollowedShare) in sharedAfterSettings = f; showSettings = false })
+        }
+        .fullScreenCover(item: Binding(get: { followOnly ? nil : following.showing },
+                                       set: { (f: FollowedShare?) in following.showing = f })) { (f: FollowedShare) in
+            FollowedView(share: f, onDone: { following.showing = nil })
+        }
+        .alert(following.problem ?? "", isPresented: Binding(get: { following.problem != nil },
+                                                            set: { (shown: Bool) in if !shown { following.problem = nil } })) {
+            Button("OK", role: .cancel) {}
         }
         .sheet(item: $checkIn) { request in CheckInView(from: request.from, through: request.through) }
         .fullScreenCover(isPresented: $showOnboarding, onDismiss: { refreshSystemHooks(); tab = .today }) {
@@ -126,7 +146,8 @@ struct RootView: View {
         }
         .task {
             // First launch asks for the plan and check-ins. Demo runs skip it unless asked to show it.
-            if (!onboarded && !AppClock.isDemo) || AppClock.has("-onboarding") { showOnboarding = true }
+            // Someone who came to follow a partner isn't asked to make a plan of their own.
+            if (!onboarded && !AppClock.isDemo && !following.isFollowing) || AppClock.has("-onboarding") { showOnboarding = true }
             handlePending()
             refreshSystemHooks()
             // Start reading sleep, activity and weight now, so they're there when their sections are opened.
@@ -135,6 +156,9 @@ struct RootView: View {
             if showWeight { Task { await WeightHealth.shared.refresh() } }
             // Shared first launches that couldn't be sent yet (testing builds only).
             Task { await TesterUploads.shared.flush() }
+            // Partners get the latest; the people this iPhone follows are checked for theirs.
+            Task { await Sharing.shared.sendIfDue() }
+            Task { await following.refreshAll() }
         }
         .task(id: toast) {
             guard toast != nil else { return }
@@ -142,7 +166,14 @@ struct RootView: View {
             toast = nil
         }
         .onChange(of: actions.pending) { _, _ in handlePending() }
-        .onChange(of: entries.count) { _, _ in refreshSystemHooks() }
+        .onChange(of: entries.count) { _, _ in
+            refreshSystemHooks()
+            Task { await Sharing.shared.sendIfDue(force: true) }
+        }
+        // Opening an invite on a fresh install goes straight to their Deets, not first launch.
+        .onChange(of: following.shares.count) { _, _ in
+            if !onboarded && following.isFollowing { showOnboarding = false }
+        }
         .onChange(of: overrides.count) { _, _ in refreshSystemHooks() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -150,6 +181,8 @@ struct RootView: View {
                 if showSleep { Task { await SleepData.refresh() } }
                 if showActivity { Task { await ActivityHealth.shared.refresh() } }
                 if showWeight { Task { await WeightHealth.shared.refresh() } }
+                Task { await Sharing.shared.sendIfDue() }
+                Task { await following.refreshAll() }
             }
         }
     }
@@ -249,10 +282,11 @@ struct RootView: View {
 /// "Today  History  Trends" at the top of Drinks: the page you're on is dark, the others grey.
 struct DrinksTabs: View {
     @Binding var tab: AppTab
+    var tabs: [AppTab] = AppTab.allCases
 
     var body: some View {
         HStack(spacing: 16) {
-            ForEach(AppTab.allCases, id: \.self) { item in
+            ForEach(tabs, id: \.self) { item in
                 Button { withAnimation(.easeOut(duration: 0.3)) { tab = item } } label: {
                     Text(item.rawValue)
                         .font(.system(size: 17, weight: tab == item ? .semibold : .regular))

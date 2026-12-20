@@ -34,6 +34,10 @@ struct SettingsView: View {
     @State private var nextCheckIn = ""
     var onMakePlan: () -> Void = {}
     var onAdjustPlan: () -> Void = {}
+    var onOpenShared: (FollowedShare) -> Void = { (_: FollowedShare) in }
+    @ObservedObject private var sharing = Sharing.shared
+    @ObservedObject private var following = Following.shared
+    @State private var showSharing = false
 
     private var year: Int { AppClock.today.year }
     private var units: VolumeUnit { VolumeUnit(rawValue: unitsRaw) ?? .oz }
@@ -176,7 +180,7 @@ struct SettingsView: View {
                         Toggle("Weight", isOn: $showWeight).labelsHidden().tint(Theme.ink)
                     }
                 }
-                Text("Meditation, Sleep, Activity and Weight read from Apple Health. What they read stays on your iPhone and isn’t copied to iCloud.")
+                Text("Meditation, Sleep, Activity and Weight read from Apple Health. What they read stays on your iPhone and isn’t copied to iCloud. If you share them with someone, their copy is sealed so only their iPhone can open it.")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -200,6 +204,38 @@ struct SettingsView: View {
                     Text(oura.problem ?? "Adds sleep score, restfulness and HRV to Sleep. Signing in goes through Deets’ small helper; your sleep comes straight from Oura to this iPhone and isn’t kept anywhere else.")
                         .font(.system(size: 12, weight: .light))
                         .foregroundStyle(oura.problem == nil ? Theme.muted : Theme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+
+                if sharing.isAvailable {
+                    group("Sharing") {
+                        Button { showSharing = true } label: {
+                            row("Share your Deets") {
+                                HStack(spacing: 10) {
+                                    let count = sharing.partners.filter { (p: SharePartner) -> Bool in !p.ended }.count
+                                    if count > 0 { Text(count == 1 ? "1 person" : "\(count) people").foregroundStyle(Theme.muted) }
+                                    chevron
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("ShareYourDeets")
+                        ForEach(following.shares) { (f: FollowedShare) in
+                            Button { onOpenShared(f) } label: {
+                                row(f.name) {
+                                    HStack(spacing: 10) {
+                                        Text(f.ended ? "Stopped sharing" : "Shared with you").foregroundStyle(Theme.muted)
+                                        chevron
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Text("Let someone you trust see your stats, read-only, to keep you on track.")
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
@@ -235,6 +271,7 @@ struct SettingsView: View {
                       contentType: .commaSeparatedText, defaultFilename: "deets-export") { _ in }
         .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
         .sheet(isPresented: $showTesterAnswers) { TesterAnswersView() }
+        .sheet(isPresented: $showSharing) { SharingView() }
         .task { await loadNextCheckIn() }
         .onChange(of: frequencyRaw) { _, _ in Task { await loadNextCheckIn() } }
         .confirmationDialog("Stop following this plan?", isPresented: $confirmStop, titleVisibility: .visible) {

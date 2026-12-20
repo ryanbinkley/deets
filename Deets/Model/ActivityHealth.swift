@@ -43,7 +43,19 @@ final class ActivityHealth: ObservableObject {
     private var restoring: Task<Void, Never>?
     private static let freshFor: TimeInterval = 10 * 60
 
+    /// True for a partner's copy (from a share): it holds their numbers and never touches Apple Health.
+    let isPartnerCopy: Bool
+
+    init(partner days: [ActivityDay]) {
+        isPartnerCopy = true
+        access = .asked
+        self.days = days
+        loaded = true
+        checked = true
+    }
+
     private init() {
+        isPartnerCopy = false
         if AppClock.isDemo {
             access = .asked
             days = DemoData.activity(today: AppClock.today)
@@ -58,7 +70,7 @@ final class ActivityHealth: ObservableObject {
     /// Shows what's kept on the phone at once, then reads Health again unless it did so in the
     /// last few minutes. `force` reads regardless (after a pull to refresh, say).
     func refresh(force: Bool = false) async {
-        guard !AppClock.isDemo, access != .unavailable else { return }
+        guard !AppClock.isDemo, !isPartnerCopy, access != .unavailable else { return }
         let over = ActivityPlansStore.current.heartRate
         await restore()
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)

@@ -2,8 +2,9 @@
 
 *Draft, December 2026. To be reviewed before Deets goes to the App Store.*
 
-Deets is a drink, meditation and sleep tracker for iPhone. It has no accounts, no ads and no
-analytics, and it doesn't sell or share your information.
+Deets is a drink, meditation, sleep, activity and weight tracker for iPhone. It has no accounts,
+no ads and no analytics, and it doesn't sell your information or share it with anyone you haven't
+chosen.
 
 ## What you log
 
@@ -17,9 +18,28 @@ If you allow it, Deets reads from Apple Health:
 - **Mindful Minutes**, to show your meditation sessions.
 - **Sleep** and **heart rate**, to show your nights and your lowest heart rate.
 
-Deets only reads; it never writes to Apple Health. What it reads stays on your iPhone, in memory
-while Deets is open. It isn't saved by Deets, isn't copied to iCloud, and isn't sent anywhere. You
-can turn access off in Settings › Privacy & Security › Health › Deets.
+Deets only reads; it never writes to Apple Health. What it reads stays on your iPhone: a copy is
+kept there (with complete file protection, left out of backups) so screens open quickly. It isn't
+copied to iCloud and isn't sent anywhere, unless you share it with a partner (below). You can turn
+access off in Settings › Privacy & Security › Health › Deets.
+
+## Sharing with a partner
+
+If you choose to, Settings › Sharing lets people you invite see your Deets, read-only, to keep you
+on track. You choose per person which sections they see (Drinks, Meditate, Sleep, Activity,
+Weight); they see all history in those sections, every entry and your plans. You can change that or
+stop sharing at any time, and they can stop following.
+
+Each person's copy is compressed and sealed on your iPhone with a key that only their iPhone has.
+The key travels inside the invite link, after the "#", which browsers and apps never send to a
+server. The sealed copy goes to Deets' sharing server, which stores it for them to fetch: the server
+can't open it, and neither can the developer. Stopping sharing deletes it from the server; a share
+nobody touches for a year is deleted by itself. The server keeps no logs.
+
+To keep partners up to date, Deets sends updates when you open it, after you log, and in the
+background when Apple Health has new data, once your iPhone is unlocked. Oura's daily activity score
+is never shared. On a partner's iPhone, the copy is kept with complete file protection and left out
+of backups, and is deleted when either of you stops.
 
 ## Oura
 

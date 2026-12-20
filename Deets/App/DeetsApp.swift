@@ -18,6 +18,8 @@ struct DeetsApp: App {
         } catch {
             fatalError("Could not open the Deets store: \(error)")
         }
+        // Updates for partners are built from the same store, with or without a screen open.
+        Sharing.shared.container = container
         if AppClock.isDemo {
             DemoData.seed(container.mainContext)
             // `-checkin` opens last week's check-in, for screenshots.
@@ -31,6 +33,13 @@ struct DeetsApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // The screens read these; a partner's copy swaps in their own (see FollowedView).
+                .environmentObject(SleepHealth.shared)
+                .environmentObject(ActivityHealth.shared)
+                .environmentObject(WeightHealth.shared)
+                .environmentObject(MindfulHealth.shared)
+                // An invite link ("deets://join/…"), from Messages or the invite page.
+                .onOpenURL { (url: URL) in Following.shared.open(url) }
         }
         .modelContainer(container)
     }

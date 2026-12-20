@@ -41,6 +41,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 UNNotificationAction(identifier: CheckIns.nothingAction, title: "Nothing to add", options: [])
             ], intentIdentifiers: [])
         ])
+        // Partners kept up to date in the background (see ShareBackground). Apple requires the
+        // background task to be registered before launch finishes, so this can't wait.
+        MainActor.assumeIsolated {
+            ShareBackground.register()
+            ShareBackground.start()
+        }
         return true
     }
 
@@ -49,6 +55,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // A quick action that launches the app arrives here; later ones go to the scene delegate.
         if let item = options.shortcutItem {
             Task { @MainActor in ActionCenter.shared.handle(item) }
+        }
+        // So does an invite link that launches the app.
+        for context in options.urlContexts {
+            let url = context.url
+            Task { @MainActor in Following.shared.open(url) }
         }
         let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         config.delegateClass = SceneDelegate.self
@@ -75,6 +86,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 }
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts {
+            let url = context.url
+            Task { @MainActor in Following.shared.open(url) }
+        }
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
         Task { @MainActor in ActionCenter.shared.handle(shortcutItem) }

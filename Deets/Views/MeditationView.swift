@@ -13,7 +13,8 @@ enum MeditationPage: String, CaseIterable {
 /// Like History, the page doesn't scroll: the month rows give a little on shorter phones and the
 /// day's sessions take the room that's left. Trend: the year's running total against the plan.
 struct MeditationView: View {
-    @ObservedObject private var health = MindfulHealth.shared
+    @EnvironmentObject private var health: MindfulHealth
+    @Environment(\.readOnly) private var readOnly
     @Environment(\.scenePhase) private var scenePhase
     // Saved under its first name, from when plans here were called goals.
     @AppStorage("meditationGoal") private var planJSON = ""
@@ -54,7 +55,7 @@ struct MeditationView: View {
                         .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .tag(MeditationPage.sessions)
-                    MeditationTrendPage(days: days, plan: plan, today: today, onPlan: { editingPlan = true })
+                    MeditationTrendPage(days: days, plan: plan, today: today, onPlan: { if !readOnly { editingPlan = true } })
                         .tag(MeditationPage.trend)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -128,10 +129,10 @@ struct MeditationView: View {
 
             if thisYear {
                 if let plan {
-                    PlanBlock(plan: plan, progress: plan.progress(days, today: today)) { editingPlan = true }
+                    PlanBlock(plan: plan, progress: plan.progress(days, today: today)) { if !readOnly { editingPlan = true } }
                         .padding(.top, 16)
                 } else if !days.isEmpty {
-                    NewPlanRow { editingPlan = true }.padding(.top, 6)
+                    if !readOnly { NewPlanRow { editingPlan = true }.padding(.top, 6) }
                 }
             }
 

@@ -16,7 +16,8 @@ enum SleepRange: String, CaseIterable {
 /// month (a bar a night), this year (a bar a week) or all time (a bar a month). Numbers come from Apple Health and, when connected, the Oura
 /// account. Last night's details stay in the Oura app: Deets is for progress over time.
 struct SleepView: View {
-    @ObservedObject private var health = SleepHealth.shared
+    @EnvironmentObject private var health: SleepHealth
+    @Environment(\.readOnly) private var readOnly
     @ObservedObject private var oura = OuraLink.shared
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("sleepPlans.v2") private var plansJSON = ""
@@ -35,7 +36,8 @@ struct SleepView: View {
 
     var body: some View {
         let today = AppClock.today
-        let all = SleepNights(health: health.nights, oura: oura.nights)
+        // A partner's copy already has their Oura numbers merged in.
+        let all = SleepNights(health: health.nights, oura: health.isPartnerCopy ? [] : oura.nights)
         // Until they're set, plans start where the last 90 nights are.
         let plans = savedPlans ?? SleepPlans.suggested(nights: all, today: today)
 
@@ -61,7 +63,7 @@ struct SleepView: View {
             case .asked:
                 TabView(selection: $page) {
                     SleepNightsPage(all: all, plan: plans[.score], year: year, today: today, loaded: health.loaded,
-                                    waitingForOura: oura.isConnected && !oura.fetchedOnce, onPlans: { editingPlans = true })
+                                    waitingForOura: !health.isPartnerCopy && oura.isConnected && !oura.fetchedOnce, onPlans: { editingPlans = true })
                         .tag(SleepPage.nights)
                     SleepTrendPage(all: all, plans: plans, today: today, loaded: health.loaded, range: range,
                                    pick: { (r: SleepRange) in rangeRaw = r.rawValue }, onPlans: { editingPlans = true })
@@ -71,9 +73,9 @@ struct SleepView: View {
             }
         }
         // Both sources at once; a load from the last few minutes (or the one started at launch) is used.
-        .task { await SleepData.refresh() }
+        .task { if !readOnly { await SleepData.refresh() } }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await SleepData.refresh() } }
+            if phase == .active && !readOnly { Task { await SleepData.refresh() } }
         }
         .sheet(isPresented: $editingPlans) {
             SleepPlansView(start: plans, today: today, onSave: save)
@@ -226,6 +228,7 @@ private struct SleepNightsPage: View {
     /// Oura is connected and its first nights haven't come yet.
     let waitingForOura: Bool
     let onPlans: () -> Void
+    @Environment(\.readOnly) private var readOnly
 
     @State private var picked: Day?
 
@@ -276,7 +279,7 @@ private struct SleepNightsPage: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+                        if !readOnly { Image(systemName: "chevron.right").font(.system(size: 11, weight: .light)) }
                     }
                     .font(.system(size: 13, weight: .light))
                     .foregroundStyle(Theme.muted)
@@ -284,6 +287,7 @@ private struct SleepNightsPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(readOnly)
                 .accessibilityIdentifier("SleepPlanLink")
                 .accessibilityLabel("Plan: a weekly average of \(target) or higher\(thisWeek?.average.map { ", this week \(Format.whole($0))" } ?? "")")
                 .accessibilityHint("Change your sleep plans")
@@ -338,8 +342,23 @@ private struct SleepNightsPage: View {
 private struct NeedsOura: View {
     @ObservedObject private var oura = OuraLink.shared
     @Environment(\.webAuthenticationSession) private var webAuth
+    @Environment(\.readOnly) private var readOnly
 
     var body: some View {
+        if readOnly {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Sleep score comes from Oura")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.top, 12)
+                muted("Their Oura account isn’t connected, so there are no scores here. Trend still follows lowest heart rate, deep + REM and efficiency.", size: 15)
+            }
+        } else {
+            owner
+        }
+    }
+
+    private var owner: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Sleep score comes from Oura")
                 .font(.system(size: 28, weight: .light))
@@ -512,6 +531,7 @@ private struct PeriodHeader: View {
     let picked: Bool
     let clear: () -> Void
     let onPlans: () -> Void
+    @Environment(\.readOnly) private var readOnly
 
     var body: some View {
         HStack(spacing: 4) {
@@ -524,19 +544,21 @@ private struct PeriodHeader: View {
                     .frame(minHeight: 44)
             }
             Spacer(minLength: 4)
-            Button(action: onPlans) {
-                HStack(spacing: 4) {
-                    Text("Plans")
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+            if !readOnly {
+                Button(action: onPlans) {
+                    HStack(spacing: 4) {
+                        Text("Plans")
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+                    }
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(Theme.muted)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .font(.system(size: 13, weight: .light))
-                .foregroundStyle(Theme.muted)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Plans")
+                .accessibilityHint("Change your sleep plans")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Plans")
-            .accessibilityHint("Change your sleep plans")
         }
     }
 }
