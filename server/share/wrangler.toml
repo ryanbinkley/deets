@@ -1,0 +1,17 @@
+# Deets' sharing server: holds each partner's sealed copy of the stats shared with them.
+# Deployed by .github/workflows/share-server.yml; see docs/SHARING.md.
+name = "deets-share"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "SHARES"
+class_name = "Share"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Share"]

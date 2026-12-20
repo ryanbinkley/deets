@@ -50,6 +50,8 @@ targets:
         DeetsTestingBuild: $(DEETS_TESTING)
         # The Oura sign-in helper's host (Config/Deets.xcconfig); empty until it's set up.
         DeetsOuraHost: $(DEETS_OURA_HOST)
+        # The sharing server's host (Config/Deets.xcconfig); empty turns sharing off.
+        DeetsShareHost: $(DEETS_SHARE_HOST)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DEETS_BUNDLE_ID)
