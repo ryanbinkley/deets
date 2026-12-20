@@ -533,10 +533,10 @@ private struct ActivityTrendPage: View {
     let onPlans: () -> Void
 
     @State private var picked: Int?
+    @Environment(\.readOnly) private var readOnly
 
     /// What a period shows: its slots across, the ones drawn, year lines, axis labels and title.
     private struct Layout {
-    @Environment(\.readOnly) private var readOnly
         let slots: Int
         let drawn: [ActivitySlot]
         let separators: [Int]
