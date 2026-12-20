@@ -24,7 +24,7 @@ public enum ShareSection: String, Codable, CaseIterable, Hashable, Sendable {
         switch self {
         case .drinks: return "Every drink, dry days and your drinking plan"
         case .meditation: return "Every session and your plan"
-        case .sleep: return "Each night's numbers and your sleep plans"
+        case .sleep: return "Each night’s numbers and your sleep plans"
         case .activity: return "Workouts, steps, heart rate and your plans"
         case .weight: return "Every weigh-in, body fat and your plan"
         }

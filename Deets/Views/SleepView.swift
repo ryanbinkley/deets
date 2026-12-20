@@ -287,10 +287,11 @@ private struct SleepNightsPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(readOnly)
+                // A partner reads the plan but can't change it; not dimmed, just not a button.
+                .allowsHitTesting(!readOnly)
                 .accessibilityIdentifier("SleepPlanLink")
                 .accessibilityLabel("Plan: a weekly average of \(target) or higher\(thisWeek?.average.map { ", this week \(Format.whole($0))" } ?? "")")
-                .accessibilityHint("Change your sleep plans")
+                .accessibilityHint(readOnly ? "" : "Change your sleep plans")
 
                 VStack(spacing: 0) {
                     ForEach(1...12, id: \.self) { month in
