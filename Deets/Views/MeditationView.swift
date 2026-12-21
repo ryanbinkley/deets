@@ -157,7 +157,7 @@ struct MeditationView: View {
             .layoutPriority(1)
 
             if days.isEmpty && health.loaded {
-                note("No sessions in Apple Health yet. In TM, turn on Settings › Tracking and calendar › Apple Health › Mindful Minutes. If they’re in Health but not here, check Settings › Privacy & Security › Health › Deets.")
+                note("No sessions in Apple Health yet. In TM, turn on Settings › Tracking and calendar › Apple Health › Mindful Minutes. If they’re in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.")
                     .padding(.top, 14)
             }
 
@@ -215,12 +215,12 @@ private struct ConnectHealth: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            Text("TM and most meditation apps save each session to Apple Health as Mindful Minutes. Deets reads them to show your year: a small dot for one session, a bigger one for two, and a blank for a day you missed.")
+            Text("TM and most meditation apps save each session to Apple Health as Mindful Minutes. JoshDeets reads them to show your year: a small dot for one session, a bigger one for two, and a blank for a day you missed.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            Text("Deets only reads them. They stay in Apple Health on your iPhone and aren’t copied to iCloud.")
+            Text("JoshDeets only reads them. They stay in Apple Health on your iPhone and aren’t copied to iCloud.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)

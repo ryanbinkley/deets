@@ -101,7 +101,7 @@ final class Following: ObservableObject {
             await refresh(f.id)
             showing = shares.first { (x: FollowedShare) -> Bool in x.id == f.id }
         } catch {
-            problem = "Couldn’t reach Deets’ sharing server. Check you’re online and tap the link again."
+            problem = "Couldn’t reach JoshDeets’ sharing server. Check you’re online and tap the link again."
         }
     }
 
@@ -121,7 +121,7 @@ final class Following: ObservableObject {
         switch http.statusCode {
         case 200:
             guard let snapshot = try? ShareSeal.open(data, key: secret.key) else {
-                problem = "This update needs a newer Deets. Update the app to see it."
+                problem = "This update needs a newer JoshDeets. Update the app to see it."
                 return
             }
             snapshots[id] = snapshot

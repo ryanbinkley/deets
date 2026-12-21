@@ -152,12 +152,12 @@ private struct ConnectSleep: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            Text("Oura, Apple Watch and most sleep apps save each night to Apple Health. Deets reads them to follow your sleep plans over weeks, months and years.")
+            Text("Oura, Apple Watch and most sleep apps save each night to Apple Health. JoshDeets reads them to follow your sleep plans over weeks, months and years.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            Text("Deets only reads them. They stay in Apple Health on your iPhone and aren’t copied to iCloud.")
+            Text("JoshDeets only reads them. They stay in Apple Health on your iPhone and aren’t copied to iCloud.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -209,7 +209,7 @@ private struct NoSleepYet: View {
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Theme.ink)
                 .padding(.top, 12)
-            muted("With an Oura ring, turn on Apple Health in the Oura app (Settings › Apple Health). Apple Watch and most sleep apps save there too. If your sleep is in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
+            muted("With an Oura ring, turn on Apple Health in the Oura app (Settings › Apple Health). Apple Watch and most sleep apps save there too. If your sleep is in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.", size: 15)
                 .padding(.top, 10)
         }
     }

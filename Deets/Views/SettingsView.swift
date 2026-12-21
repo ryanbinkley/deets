@@ -158,7 +158,7 @@ struct SettingsView: View {
 
                 if Testing.isTestingBuild {
                     group("Testing") {
-                        Text("While Deets is in testing, your answers to the first-launch questions, how Deets read them and the plan you chose are shared with its developer, not linked to your name. Nothing else is shared.")
+                        Text("While JoshDeets is in testing, your answers to the first-launch questions, how JoshDeets read them and the plan you chose are shared with its developer, not linked to your name. Nothing else is shared.")
                             .font(.system(size: 12, weight: .light))
                             .foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -201,7 +201,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Text(oura.problem ?? "Adds sleep score, restfulness and HRV to Sleep. Signing in goes through Deets’ small helper; your sleep comes straight from Oura to this iPhone and isn’t kept anywhere else.")
+                    Text(oura.problem ?? "Adds sleep score, restfulness and HRV to Sleep. Signing in goes through JoshDeets’ small helper; your sleep comes straight from Oura to this iPhone and isn’t kept anywhere else.")
                         .font(.system(size: 12, weight: .light))
                         .foregroundStyle(oura.problem == nil ? Theme.muted : Theme.accent)
                         .fixedSize(horizontal: false, vertical: true)
@@ -329,7 +329,7 @@ struct SettingsView: View {
                 reschedule()
             } else {
                 frequencyRaw = CheckInFrequency.none.rawValue
-                message = "To get check-ins, allow notifications for Deets in the Settings app."
+                message = "To get check-ins, allow notifications for JoshDeets in the Settings app."
             }
         }
     }
@@ -346,11 +346,11 @@ struct SettingsView: View {
     private func loadNextCheckIn() async {
         guard frequency != .none else { nextCheckIn = ""; return }
         guard await CheckIns.allowed() else {
-            nextCheckIn = "Notifications are off for Deets. Turn them on in the Settings app → Notifications → Deets."
+            nextCheckIn = "Notifications are off for JoshDeets. Turn them on in the Settings app → Notifications → JoshDeets."
             return
         }
         guard let next = await CheckIns.next() else {
-            nextCheckIn = "No check-in is scheduled yet. It will be set up the next time you open Deets."
+            nextCheckIn = "No check-in is scheduled yet. It will be set up the next time you open JoshDeets."
             return
         }
         let time = next.formatted(date: .omitted, time: .shortened)
@@ -372,7 +372,7 @@ struct SettingsView: View {
             if outcome.added == outcome.found {
                 message = "Imported \(outcome.added) entries (\(Format.amount(outcome.standardDrinks)) standard drinks)."
             } else {
-                message = "Imported \(outcome.added) new entries. \(outcome.found - outcome.added) were already in Deets."
+                message = "Imported \(outcome.added) new entries. \(outcome.found - outcome.added) were already in JoshDeets."
             }
         } catch {
             message = error.localizedDescription

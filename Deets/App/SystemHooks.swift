@@ -157,7 +157,7 @@ enum CheckIns {
                                       hour: bedtimeMinutes / 60, minute: bedtimeMinutes % 60)
             guard let fire = Calendar.current.date(from: when), fire > Date() else { continue }
             let content = UNMutableNotificationContent()
-            content.title = "Deets"
+            content.title = "JoshDeets"
             content.body = checkIn.message
             content.categoryIdentifier = category
             content.userInfo = ["from": checkIn.from.key, "through": checkIn.through.key]

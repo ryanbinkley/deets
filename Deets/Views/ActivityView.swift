@@ -158,9 +158,9 @@ private struct ConnectActivity: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            activityNote("Your Apple Watch saves workouts, steps and heart rate to Apple Health. Deets reads them to show your active days and how each week does against your plans: strength training, steps and max heart rate.", size: 15)
+            activityNote("Your Apple Watch saves workouts, steps and heart rate to Apple Health. JoshDeets reads them to show your active days and how each week does against your plans: strength training, steps and max heart rate.", size: 15)
                 .padding(.top, 12)
-            activityNote("Deets only reads them. It keeps a copy on this iPhone so Activity opens straight away, and never sends it to iCloud.", size: 15)
+            activityNote("JoshDeets only reads them. It keeps a copy on this iPhone so Activity opens straight away, and never sends it to iCloud.", size: 15)
                 .padding(.top, 10)
             Button(action: action) {
                 Text("Connect Apple Health")
@@ -194,7 +194,7 @@ private struct NoActivityYet: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            activityNote("Wear your Apple Watch and it fills in. If your workouts, steps and heart rate are in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
+            activityNote("Wear your Apple Watch and it fills in. If your workouts, steps and heart rate are in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.", size: 15)
                 .padding(.top, 10)
         }
     }
@@ -1050,7 +1050,7 @@ struct ActivityPlansView: View {
                 activeRow
                 Hairline()
 
-                activityNote("From Apple Health: workouts, steps and heart rate, which your Apple Watch writes. Deets only reads them, keeps a copy on this iPhone and never sends it to iCloud.\(OuraLink.shared.isConnected ? " The Oura activity score comes straight from Oura and isn’t kept." : "")", size: 12)
+                activityNote("From Apple Health: workouts, steps and heart rate, which your Apple Watch writes. JoshDeets only reads them, keeps a copy on this iPhone and never sends it to iCloud.\(OuraLink.shared.isConnected ? " The Oura activity score comes straight from Oura and isn’t kept." : "")", size: 12)
                     .padding(.top, 12)
             }
             .padding(.horizontal, 24)

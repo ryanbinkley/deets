@@ -56,7 +56,7 @@ struct StandardDrinkScreen: View {
         FlowScreen {
             VStack(alignment: .leading, spacing: 0) {
                 ScreenTitle(label: "Before we start", title: "One standard drink")
-                Text("Drinks come in every size and strength. To compare them fairly, Deets counts in standard drinks, the measure used by the World Health Organization (WHO), the United Nations’ health agency.")
+                Text("Drinks come in every size and strength. To compare them fairly, JoshDeets counts in standard drinks, the measure used by the World Health Organization (WHO), the United Nations’ health agency.")
                     .font(.system(size: 15, weight: .light))
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -197,7 +197,7 @@ struct PastDataScreen: View {
         FlowScreen {
             VStack(alignment: .leading, spacing: 0) {
                 ScreenTitle(label: "Your drinking", title: "Have you tracked your drinking before?",
-                            detail: "If another app has your history, export it as a file and add it here. Deets uses it to draw your current pace more accurately.")
+                            detail: "If another app has your history, export it as a file and add it here. JoshDeets uses it to draw your current pace more accurately.")
                 if added {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .top, spacing: 12) {

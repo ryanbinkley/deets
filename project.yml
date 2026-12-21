@@ -36,7 +36,7 @@ targets:
     info:
       path: Deets/Info.plist
       properties:
-        CFBundleDisplayName: Deets
+        CFBundleDisplayName: JoshDeets
         # Without these XcodeGen writes a fixed 1.0 (1), and App Store Connect needs a new build number each upload.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -49,8 +49,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: deets
             CFBundleURLSchemes: [deets]
-        NSHealthShareUsageDescription: Deets reads your meditation sessions, sleep, workouts, steps, heart rate, weight and body fat from Apple Health to show your progress. They stay on your iPhone unless you share them with someone you choose.
-        NSHealthUpdateUsageDescription: Deets doesn’t save anything to Apple Health; it only reads.
+        NSHealthShareUsageDescription: JoshDeets reads your meditation sessions, sleep, workouts, steps, heart rate, weight and body fat from Apple Health to show your progress. They stay on your iPhone unless you share them with someone you choose.
+        NSHealthUpdateUsageDescription: JoshDeets doesn’t save anything to Apple Health; it only reads.
         # Keep the approved look when built with the iOS 26 SDK (no Liquid Glass bars for now).
         UIDesignRequiresCompatibility: true
         # YES in TestFlight builds: testers are asked whether to share their first launch (see TesterLog.swift).

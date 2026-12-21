@@ -56,7 +56,7 @@ struct SharingView: View {
                     .accessibilityIdentifier("InviteSomeone")
                 }
 
-                Text("Updates go out when you open Deets, when you log a drink, and when Apple Health gets something new (sleep, a workout, a weigh-in), the next time your iPhone is unlocked. You don’t need to open Deets for them to see the latest.")
+                Text("Updates go out when you open JoshDeets, when you log a drink, and when Apple Health gets something new (sleep, a workout, a weigh-in), the next time your iPhone is unlocked. You don’t need to open JoshDeets for them to see the latest.")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -182,13 +182,13 @@ private struct InviteSheet: View {
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Theme.ink)
                 .padding(.top, 16)
-            Text("They open it on their iPhone and Deets shows them your stats. It works once: after they’ve opened it, it’s theirs.")
+            Text("They open it on their iPhone and JoshDeets shows them your stats. It works once: after they’ve opened it, it’s theirs.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
             ShareLink(item: url, subject: Text("My Deets"),
-                      message: Text("I’m sharing my Deets with you so you can keep me on track. Open this on your iPhone (you’ll need the Deets app):")) {
+                      message: Text("I’m sharing my Deets with you so you can keep me on track. Open this on your iPhone (you’ll need the JoshDeets app):")) {
                 Text("Send the invite")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.paper)
@@ -253,7 +253,7 @@ private struct PartnerSheet: View {
 
                         if p.joinedAt == nil, let invite = sharing.invite(for: p.id), let host = ShareAPI.host {
                             ShareLink(item: invite.webURL(host: host), subject: Text("My Deets"),
-                                      message: Text("I’m sharing my Deets with you. Open this on your iPhone (you’ll need the Deets app):")) {
+                                      message: Text("I’m sharing my Deets with you. Open this on your iPhone (you’ll need the JoshDeets app):")) {
                                 ShareRow("Send the invite again") {
                                     Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.muted)
                                 }

@@ -200,9 +200,9 @@ private struct ConnectWeight: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            weightNote("Withings Health Mate and most scales save each weigh-in to Apple Health. Deets reads your weight and body fat to show your year and the trend toward your plan.", size: 15)
+            weightNote("Withings Health Mate and most scales save each weigh-in to Apple Health. JoshDeets reads your weight and body fat to show your year and the trend toward your plan.", size: 15)
                 .padding(.top, 12)
-            weightNote("Deets only reads them. It keeps a copy on this iPhone so Weight opens straight away, and never sends it to iCloud.", size: 15)
+            weightNote("JoshDeets only reads them. It keeps a copy on this iPhone so Weight opens straight away, and never sends it to iCloud.", size: 15)
                 .padding(.top, 10)
             Button(action: action) {
                 Text("Connect Apple Health")
@@ -236,7 +236,7 @@ private struct NoWeighInsYet: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            weightNote("In Health Mate, connect Apple Health and let it share Weight and Body Fat Percentage. If they’re in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
+            weightNote("In Health Mate, connect Apple Health and let it share Weight and Body Fat Percentage. If they’re in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.", size: 15)
                 .padding(.top, 10)
         }
     }
@@ -1022,7 +1022,7 @@ struct WeightPlanView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     weightSection
                     if log.hasBodyFat || plan.bodyFat != nil { bodyFatSection }
-                    weightNote("Weight and body fat come from Apple Health, where Withings Health Mate puts them. Deets only reads them, keeps a copy on this iPhone and never sends it to iCloud.", size: 12)
+                    weightNote("Weight and body fat come from Apple Health, where Withings Health Mate puts them. JoshDeets only reads them, keeps a copy on this iPhone and never sends it to iCloud.", size: 12)
                         .padding(.top, 12)
                     if !isNew {
                         Button("Remove the plan") { onRemove(); dismiss() }

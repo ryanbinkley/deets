@@ -32,7 +32,7 @@ export default {
     const method = request.method;
 
     if (method === 'GET' && path.length === 0) {
-      return text(200, 'Deets sharing. Nothing to see here.');
+      return text(200, 'JoshDeets sharing. Nothing to see here.');
     }
 
     if (method === 'GET' && path.length === 2 && path[0] === 'j' && validId(path[1])) {
@@ -217,14 +217,14 @@ function same(a, b) {
 function invitePage(id) {
   // The key is after the "#", so it never reaches this server; the page's script passes it to Deets.
   const store = APP_STORE_URL
-    ? `<p class="small">Don’t have Deets yet? <a href="${APP_STORE_URL}">Get it on the App Store</a>, then come back and tap Open again.</p>`
-    : `<p class="small">Don’t have Deets yet? Ask for an invite to try it, then come back and tap Open again.</p>`;
+    ? `<p class="small">Don’t have JoshDeets yet? <a href="${APP_STORE_URL}">Get it on the App Store</a>, then come back and tap Open again.</p>`
+    : `<p class="small">Don’t have JoshDeets yet? Ask for an invite to try it, then come back and tap Open again.</p>`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>Shared with you in Deets</title>
+<title>Shared with you in JoshDeets</title>
 <style>
   :root { color-scheme: light dark; }
   body { font: 17px -apple-system, system-ui, sans-serif; margin: 0; padding: 64px 24px; max-width: 420px;
@@ -239,8 +239,8 @@ function invitePage(id) {
 </style></head>
 <body>
 <h1 id="title">Shared with you</h1>
-<p>Someone is sharing their Deets with you, so you can keep each other on track. Open it in Deets on your iPhone to see it.</p>
-<a class="button" id="open" href="#">Open in Deets</a>
+<p>Someone is sharing their Deets with you, so you can keep each other on track. Open it in JoshDeets on your iPhone to see it.</p>
+<a class="button" id="open" href="#">Open in JoshDeets</a>
 ${store}
 <p class="small">The link works once: after you open it, it’s yours.</p>
 <script>
