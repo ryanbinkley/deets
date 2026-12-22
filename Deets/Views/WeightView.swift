@@ -10,7 +10,8 @@ enum WeightPage: String, CaseIterable {
 /// a dot a day that grows with your weight across your usual range, and the trend against the plan.
 /// Pull either page down to read Apple Health again.
 struct WeightView: View {
-    @ObservedObject private var health = WeightHealth.shared
+    @EnvironmentObject private var health: WeightHealth
+    @Environment(\.readOnly) private var readOnly
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("weightPlan") private var planJSON = ""
     /// Where the dots on Weigh-ins start and stop growing, in kilograms; 0 until set (then the
@@ -64,12 +65,12 @@ struct WeightView: View {
                     TabView(selection: $page) {
                         PullToRead {
                             WeighInsPage(log: log, plan: plan, unit: health.unit, year: year, today: today, dots: dots,
-                                         onPlan: { editingPlan = true }, onDots: { editingDots = true })
+                                         onPlan: { if !readOnly { editingPlan = true } }, onDots: { if !readOnly { editingDots = true } })
                         }
                         .tag(WeightPage.weighIns)
                         PullToRead {
                             WeightTrendPage(log: log, plan: plan, unit: health.unit, today: today,
-                                            onPlan: { editingPlan = true })
+                                            onPlan: { if !readOnly { editingPlan = true } })
                         }
                         .tag(WeightPage.trend)
                     }
@@ -199,9 +200,9 @@ private struct ConnectWeight: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            weightNote("Withings Health Mate and most scales save each weigh-in to Apple Health. Deets reads your weight and body fat to show your year and the trend toward your plan.", size: 15)
+            weightNote("Withings Health Mate and most scales save each weigh-in to Apple Health. JoshDeets reads your weight and body fat to show your year and the trend toward your plan.", size: 15)
                 .padding(.top, 12)
-            weightNote("Deets only reads them. It keeps a copy on this iPhone so Weight opens straight away, and never sends it to iCloud.", size: 15)
+            weightNote("JoshDeets only reads them. It keeps a copy on this iPhone so Weight opens straight away, and never sends it to iCloud.", size: 15)
                 .padding(.top, 10)
             Button(action: action) {
                 Text("Connect Apple Health")
@@ -235,7 +236,7 @@ private struct NoWeighInsYet: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            weightNote("In Health Mate, connect Apple Health and let it share Weight and Body Fat Percentage. If they’re in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
+            weightNote("In Health Mate, connect Apple Health and let it share Weight and Body Fat Percentage. If they’re in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.", size: 15)
                 .padding(.top, 10)
         }
     }
@@ -243,17 +244,18 @@ private struct NoWeighInsYet: View {
 
 /// "Plan: 178 lb by Jun 1, 2027 · body fat 20% or lower ›", or "Make a weight plan ›".
 private struct WeightPlanLink: View {
+    @Environment(\.readOnly) private var readOnly
     let plan: WeightPlan?
     let unit: WeightUnit
     let action: () -> Void
 
     var body: some View {
-        let text = plan.map { planSummary($0, unit: unit) } ?? "Make a weight plan"
+        let text = plan.map { planSummary($0, unit: unit) } ?? (readOnly ? "No weight plan" : "Make a weight plan")
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(text).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .light))
+                if !readOnly { Image(systemName: "chevron.right").font(.system(size: 11, weight: .light)) }
             }
             .font(.system(size: 13, weight: .light))
             .foregroundStyle(Theme.muted)
@@ -271,6 +273,7 @@ private struct WeightPlanLink: View {
 
 /// A year of weigh-ins, a dot a day sized by how far it is from the goal, with each month's average.
 private struct WeighInsPage: View {
+    @Environment(\.readOnly) private var readOnly
     let log: WeightLog
     let plan: WeightPlan?
     let unit: WeightUnit
@@ -323,7 +326,7 @@ private struct WeighInsPage: View {
             Button(action: onDots) {
                 HStack(spacing: 0) {
                     Text(legend).foregroundStyle(Theme.muted)
-                    Text(" Change").foregroundStyle(Theme.ink)
+                    if !readOnly { Text(" Change").foregroundStyle(Theme.ink) }
                 }
                 .font(.system(size: 11, weight: .light))
                 .lineLimit(1)
@@ -1019,7 +1022,7 @@ struct WeightPlanView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     weightSection
                     if log.hasBodyFat || plan.bodyFat != nil { bodyFatSection }
-                    weightNote("Weight and body fat come from Apple Health, where Withings Health Mate puts them. Deets only reads them, keeps a copy on this iPhone and never sends it to iCloud.", size: 12)
+                    weightNote("Weight and body fat come from Apple Health, where Withings Health Mate puts them. JoshDeets only reads them, keeps a copy on this iPhone and never sends it to iCloud.", size: 12)
                         .padding(.top, 12)
                     if !isNew {
                         Button("Remove the plan") { onRemove(); dismiss() }
@@ -1385,6 +1388,7 @@ private struct WeightDotsView: View {
 /// A page that fits the screen and can be pulled down to read Apple Health again (Health Mate
 /// still has to have passed the weigh-in on).
 private struct PullToRead<Content: View>: View {
+    @Environment(\.readOnly) private var readOnly
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -1395,7 +1399,9 @@ private struct PullToRead<Content: View>: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always)
-            .refreshable { await WeightHealth.shared.refresh(force: true) }
+            .refreshable {
+                if readOnly { await Following.shared.refreshAll() } else { await WeightHealth.shared.refresh(force: true) }
+            }
         }
     }
 }

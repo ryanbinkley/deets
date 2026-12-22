@@ -11,7 +11,8 @@ enum ActivityPage: String, CaseIterable {
 /// day, and the three weekly plans over a week, a month, a year or all time. Pull either page down
 /// to read Apple Health again.
 struct ActivityView: View {
-    @ObservedObject private var health = ActivityHealth.shared
+    @EnvironmentObject private var health: ActivityHealth
+    @Environment(\.readOnly) private var readOnly
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ActivityPlansStore.key) private var plansJSON = ""
     @AppStorage("activityTrendRange") private var rangeRaw = ActivityRange.year.rawValue
@@ -67,7 +68,7 @@ struct ActivityView: View {
                         ActivityPullToRead {
                             ActivityTrendPage(log: log, plans: plans, today: today, range: range,
                                               pick: { (r: ActivityRange) in rangeRaw = r.rawValue },
-                                              onPlans: { editingPlans = true })
+                                              onPlans: { if !readOnly { editingPlans = true } })
                         }
                         .tag(ActivityPage.trend)
                     }
@@ -157,9 +158,9 @@ private struct ConnectActivity: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            activityNote("Your Apple Watch saves workouts, steps and heart rate to Apple Health. Deets reads them to show your active days and how each week does against your plans: strength training, steps and max heart rate.", size: 15)
+            activityNote("Your Apple Watch saves workouts, steps and heart rate to Apple Health. JoshDeets reads them to show your active days and how each week does against your plans: strength training, steps and max heart rate.", size: 15)
                 .padding(.top, 12)
-            activityNote("Deets only reads them. It keeps a copy on this iPhone so Activity opens straight away, and never sends it to iCloud.", size: 15)
+            activityNote("JoshDeets only reads them. It keeps a copy on this iPhone so Activity opens straight away, and never sends it to iCloud.", size: 15)
                 .padding(.top, 10)
             Button(action: action) {
                 Text("Connect Apple Health")
@@ -193,7 +194,7 @@ private struct NoActivityYet: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            activityNote("Wear your Apple Watch and it fills in. If your workouts, steps and heart rate are in Health but not here, check Settings › Privacy & Security › Health › Deets.", size: 15)
+            activityNote("Wear your Apple Watch and it fills in. If your workouts, steps and heart rate are in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.", size: 15)
                 .padding(.top, 10)
         }
     }
@@ -201,6 +202,7 @@ private struct NoActivityYet: View {
 
 /// A page that fits the screen and can be pulled down to read Apple Health again.
 private struct ActivityPullToRead<Content: View>: View {
+    @Environment(\.readOnly) private var readOnly
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -211,7 +213,9 @@ private struct ActivityPullToRead<Content: View>: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always)
-            .refreshable { await ActivityHealth.shared.refresh(force: true) }
+            .refreshable {
+                if readOnly { await Following.shared.refreshAll() } else { await ActivityHealth.shared.refresh(force: true) }
+            }
         }
     }
 }
@@ -529,6 +533,7 @@ private struct ActivityTrendPage: View {
     let onPlans: () -> Void
 
     @State private var picked: Int?
+    @Environment(\.readOnly) private var readOnly
 
     /// What a period shows: its slots across, the ones drawn, year lines, axis labels and title.
     private struct Layout {
@@ -690,6 +695,7 @@ private struct ActivityTrendPage: View {
                     .frame(minHeight: 44)
             }
             Spacer(minLength: 4)
+            if !readOnly {
             Button(action: onPlans) {
                 HStack(spacing: 4) {
                     Text("Plans")
@@ -703,6 +709,7 @@ private struct ActivityTrendPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Plans")
             .accessibilityHint("Change your activity plans")
+            }
         }
     }
 
@@ -1043,7 +1050,7 @@ struct ActivityPlansView: View {
                 activeRow
                 Hairline()
 
-                activityNote("From Apple Health: workouts, steps and heart rate, which your Apple Watch writes. Deets only reads them, keeps a copy on this iPhone and never sends it to iCloud.\(OuraLink.shared.isConnected ? " The Oura activity score comes straight from Oura and isn’t kept." : "")", size: 12)
+                activityNote("From Apple Health: workouts, steps and heart rate, which your Apple Watch writes. JoshDeets only reads them, keeps a copy on this iPhone and never sends it to iCloud.\(OuraLink.shared.isConnected ? " The Oura activity score comes straight from Oura and isn’t kept." : "")", size: 12)
                     .padding(.top, 12)
             }
             .padding(.horizontal, 24)

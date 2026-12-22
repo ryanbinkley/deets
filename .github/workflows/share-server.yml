@@ -1,0 +1,73 @@
+name: Sharing server
+
+# Puts server/share (a Cloudflare Worker that holds partners' sealed copies, and serves JoshDeets'
+# privacy, terms and support pages) online. Uses the same Cloudflare secrets as the Oura sign-in
+# helper. Runs when the server or those pages' docs change on main, or by hand (Actions > Sharing
+# server > Run workflow). See docs/SHARING.md.
+on:
+  push:
+    branches: [main]
+    paths: [server/share/**, docs/PRIVACY.md, docs/TERMS.md, docs/SUPPORT.md, .github/workflows/share-server.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: share-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are there
+        id: check
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Not deploying yet. Missing secrets:$missing (see docs/OURA_SETUP.md step 1)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - name: Deploy
+        if: steps.check.outputs.ready == 'true'
+        working-directory: server/share
+        run: |
+          node scripts/build-pages.mjs
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          [ -n "$url" ] && echo "::notice::The sharing server is at $url"
+          echo "$url" > url.txt
+
+      - name: Check it works end to end
+        if: steps.check.outputs.ready == 'true'
+        working-directory: server/share
+        run: |
+          set -euo pipefail
+          B=$(cat url.txt); sleep 5
+          curl -fsS "$B/"; echo
+          R=$(curl -fsS -X POST "$B/v1/shares")
+          ID=$(echo "$R" | jq -r .id); OT=$(echo "$R" | jq -r .ownerToken)
+          curl -fsS -X PUT -H "Authorization: Bearer $OT" --data-binary 'hello' "$B/v1/shares/$ID" >/dev/null
+          RT=$(curl -fsS -X POST "$B/v1/shares/$ID/join" | jq -r .readToken)
+          [ "$(curl -fsS -H "Authorization: Bearer $RT" "$B/v1/shares/$ID")" = hello ]
+          curl -fsS -X DELETE -H "Authorization: Bearer $OT" "$B/v1/shares/$ID" >/dev/null
+          echo "Create, send, join, read and stop sharing all work."
+          for page in privacy terms support; do
+            curl -fsS "$B/$page" | grep -q "<h1>" || { echo "::error::/$page didn't load"; exit 1; }
+          done
+          echo "The privacy, terms and support pages are up."

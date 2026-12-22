@@ -19,3 +19,7 @@ DEETS_PROFILE =
 // deets-oura.example.workers.dev. Just the host: "//" would start a comment here. Not a secret.
 // Empty means Oura isn't set up yet, so Deets doesn't offer Connect Oura.
 DEETS_OURA_HOST = deets-oura.ryanbinkley.workers.dev
+
+// Where Deets' sharing server lives (server/share, see docs/SHARING.md). Just the host. Not a secret.
+// Empty means sharing isn't set up, so Settings doesn't offer it.
+DEETS_SHARE_HOST = deets-share.ryanbinkley.workers.dev

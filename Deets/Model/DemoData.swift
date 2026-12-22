@@ -224,3 +224,44 @@ struct SplitMix64 {
         return Double(z >> 11) / Double(1 << 53)
     }
 }
+
+// MARK: - Sharing (screenshots)
+
+extension DemoData {
+    /// Two partners on the owner's side: one following, one invite not opened yet.
+    static func sharePartners(today: Day) -> [SharePartner] {
+        let now = Date()
+        return [
+            SharePartner(id: "demo-partner-sabrina-0001", name: "Sabrina", sections: ShareSection.allCases,
+                         createdAt: now.addingTimeInterval(-20 * 86_400), joinedAt: now.addingTimeInterval(-19 * 86_400),
+                         readAt: now.addingTimeInterval(-3 * 3600), sentAt: now.addingTimeInterval(-40 * 60)),
+            SharePartner(id: "demo-partner-steve-00002", name: "Steve", sections: [.activity, .weight],
+                         createdAt: now.addingTimeInterval(-2 * 3600)),
+        ]
+    }
+
+    /// Someone else's Deets as a partner sees it: the same sample data, under another name.
+    @MainActor
+    static func shareSnapshot(today: Day) -> ShareSnapshot {
+        let schema = Schema([Entry.self, YearPlan.self, UsualOverride.self, PlanRecord.self, RuleCheck.self])
+        let config = ModelConfiguration("demo-share", schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        var drinks: ShareSnapshot.Drinks?
+        if let container = try? ModelContainer(for: schema, configurations: [config]) {
+            seed(container.mainContext)
+            drinks = ShareSnapshotBuilder.drinks(container.mainContext)
+        }
+        let all = SleepNights(health: sleepNights(today: today), oura: ouraNights(today: today))
+        let nights = all.days.compactMap { (day: Day) -> SleepNight? in
+            guard var n = all.byNight[day] else { return nil }
+            n.segments = []
+            return n
+        }
+        return ShareSnapshot(
+            name: "Alex", sentAt: Date().addingTimeInterval(-2 * 3600),
+            drinks: drinks,
+            meditation: .init(sessions: meditation(today: today), plan: ""),
+            sleep: .init(nights: nights, plans: "", oura: true),
+            activity: .init(days: activity(today: today), plans: ""),
+            weight: .init(weighIns: weighIns(today: today), plan: "", dotLow: 0, dotHigh: 0, unit: "lb"))
+    }
+}

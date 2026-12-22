@@ -521,7 +521,7 @@ struct TestingFeedbackBox: View {
                 .background(RoundedRectangle(cornerRadius: 14).fill(Theme.paper))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? Theme.ink : Theme.line, lineWidth: 1))
                 .padding(.top, 10)
-            Text("Optional. It’s sent with your answers, and this box goes away when Deets is released.")
+            Text("Optional. It’s sent with your answers, and this box goes away when JoshDeets is released.")
                 .font(.system(size: 12, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)

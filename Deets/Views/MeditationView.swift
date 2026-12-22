@@ -13,7 +13,8 @@ enum MeditationPage: String, CaseIterable {
 /// Like History, the page doesn't scroll: the month rows give a little on shorter phones and the
 /// day's sessions take the room that's left. Trend: the year's running total against the plan.
 struct MeditationView: View {
-    @ObservedObject private var health = MindfulHealth.shared
+    @EnvironmentObject private var health: MindfulHealth
+    @Environment(\.readOnly) private var readOnly
     @Environment(\.scenePhase) private var scenePhase
     // Saved under its first name, from when plans here were called goals.
     @AppStorage("meditationGoal") private var planJSON = ""
@@ -54,7 +55,7 @@ struct MeditationView: View {
                         .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .tag(MeditationPage.sessions)
-                    MeditationTrendPage(days: days, plan: plan, today: today, onPlan: { editingPlan = true })
+                    MeditationTrendPage(days: days, plan: plan, today: today, onPlan: { if !readOnly { editingPlan = true } })
                         .tag(MeditationPage.trend)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -128,10 +129,10 @@ struct MeditationView: View {
 
             if thisYear {
                 if let plan {
-                    PlanBlock(plan: plan, progress: plan.progress(days, today: today)) { editingPlan = true }
+                    PlanBlock(plan: plan, progress: plan.progress(days, today: today)) { if !readOnly { editingPlan = true } }
                         .padding(.top, 16)
                 } else if !days.isEmpty {
-                    NewPlanRow { editingPlan = true }.padding(.top, 6)
+                    if !readOnly { NewPlanRow { editingPlan = true }.padding(.top, 6) }
                 }
             }
 
@@ -156,7 +157,7 @@ struct MeditationView: View {
             .layoutPriority(1)
 
             if days.isEmpty && health.loaded {
-                note("No sessions in Apple Health yet. In TM, turn on Settings › Tracking and calendar › Apple Health › Mindful Minutes. If they’re in Health but not here, check Settings › Privacy & Security › Health › Deets.")
+                note("No sessions in Apple Health yet. In TM, turn on Settings › Tracking and calendar › Apple Health › Mindful Minutes. If they’re in Health but not here, check Settings › Privacy & Security › Health › JoshDeets.")
                     .padding(.top, 14)
             }
 
@@ -214,12 +215,12 @@ private struct ConnectHealth: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 20)
-            Text("TM and most meditation apps save each session to Apple Health as Mindful Minutes. Deets reads them to show your year: a small dot for one session, a bigger one for two, and a blank for a day you missed.")
+            Text("TM and most meditation apps save each session to Apple Health as Mindful Minutes. JoshDeets reads them to show your year: a small dot for one session, a bigger one for two, and a blank for a day you missed.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            Text("Deets only reads them. They stay in Apple Health on your iPhone and aren’t copied to iCloud.")
+            Text("JoshDeets only reads them. They stay in Apple Health on your iPhone and aren’t copied to iCloud.")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)

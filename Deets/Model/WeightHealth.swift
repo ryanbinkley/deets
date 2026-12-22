@@ -32,7 +32,20 @@ final class WeightHealth: ObservableObject {
 
     private static var localUnit: WeightUnit { Locale.current.measurementSystem == .us ? .lb : .kg }
 
+    /// True for a partner's copy (from a share): it holds their numbers and never touches Apple Health.
+    let isPartnerCopy: Bool
+
+    init(partner weighIns: [WeighIn], unit: WeightUnit) {
+        isPartnerCopy = true
+        access = .asked
+        self.weighIns = weighIns
+        self.unit = unit
+        loaded = true
+        checked = true
+    }
+
     private init() {
+        isPartnerCopy = false
         if AppClock.isDemo {
             access = .asked
             weighIns = DemoData.weighIns(today: AppClock.today)
@@ -48,7 +61,7 @@ final class WeightHealth: ObservableObject {
     /// Shows what's kept on the phone at once, then reads Health again unless it did so in the
     /// last few minutes. `force` reads regardless (after a pull to refresh, say).
     func refresh(force: Bool = false) async {
-        guard !AppClock.isDemo, access != .unavailable else { return }
+        guard !AppClock.isDemo, !isPartnerCopy, access != .unavailable else { return }
         await restore()
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)
         access = status == .shouldRequest ? .notAsked : .asked

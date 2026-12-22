@@ -183,6 +183,7 @@ private struct DayDetail: View {
     let onDelete: (Entry) -> Void
 
     @AppStorage("units") private var unitsRaw = VolumeUnit.oz.rawValue
+    @Environment(\.readOnly) private var readOnly
 
     var body: some View {
         let units = VolumeUnit(rawValue: unitsRaw) ?? .oz
@@ -211,23 +212,29 @@ private struct DayDetail: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Edit \(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks")
+                        .disabled(readOnly)
+                        .accessibilityLabel(readOnly ? "\(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks"
+                                                     : "Edit \(entry.name), \(Format.amount(entry.standardDrinks)) standard drinks")
                         .contextMenu {
-                            Button(role: .destructive) { onDelete(entry) } label: {
-                                Label("Delete", systemImage: "trash")
+                            if !readOnly {
+                                Button(role: .destructive) { onDelete(entry) } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
                             }
                         }
                         Hairline()
                     }
-                    Button(action: onAdd) {
-                        HStack(spacing: 12) {
-                            PlusMark(size: 28)
-                            Text("Add a drink to this day").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                    if !readOnly {
+                        Button(action: onAdd) {
+                            HStack(spacing: 12) {
+                                PlusMark(size: 28)
+                                Text("Add a drink to this day").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.ink)
+                            }
+                            .frame(minHeight: 52)
                         }
-                        .frame(minHeight: 52)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add a drink to \(day.longTitle)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add a drink to \(day.longTitle)")
                 }
             }
             .frame(minHeight: 52)

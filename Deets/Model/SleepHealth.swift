@@ -25,7 +25,20 @@ final class SleepHealth: ObservableObject {
     private let heartRate = HKQuantityType(.heartRate)
     private let bpm = HKUnit.count().unitDivided(by: .minute())
 
+    /// True for a partner's copy (from a share): it holds their numbers and never touches Apple Health.
+    let isPartnerCopy: Bool
+
+    /// A partner's nights, already merged with their Oura numbers.
+    init(partner nights: [SleepNight]) {
+        isPartnerCopy = true
+        access = .asked
+        self.nights = nights
+        loaded = true
+        checked = true
+    }
+
     private init() {
+        isPartnerCopy = false
         if AppClock.isDemo {
             access = .asked
             nights = DemoData.sleepNights(today: AppClock.today)
@@ -52,7 +65,7 @@ final class SleepHealth: ObservableObject {
     private static let freshFor: TimeInterval = 10 * 60
 
     func refresh(force: Bool = false) async {
-        guard !AppClock.isDemo, access != .unavailable else { return }
+        guard !AppClock.isDemo, !isPartnerCopy, access != .unavailable else { return }
         await restore()
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)
         access = status == .shouldRequest ? .notAsked : .asked

@@ -393,6 +393,55 @@ final class ScreenshotTests: XCTestCase {
         snap("28-check-in-week")
     }
 
+    /// Settings › Sharing on the owner's side, and the invite sheet.
+    func testSharing() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-today", "2026-12-01"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 10))
+        app.buttons["Today"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        let share = app.buttons["ShareYourDeets"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        var tries = 0
+        while !share.isHittable && tries < 8 {
+            app.swipeUp()
+            tries += 1
+        }
+        sleep(1)
+        snap("70-settings-sharing")
+        share.tap()
+        XCTAssertTrue(app.buttons["InviteSomeone"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("71-sharing")
+        app.buttons["InviteSomeone"].tap()
+        XCTAssertTrue(app.buttons["MakeInvite"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("72-invite")
+        app.buttons["Cancel"].tap()
+    }
+
+    /// Someone else's Deets, as their partner sees it.
+    func testFollowing() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-today", "2026-12-01", "-following"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("73-following-drinks")
+        for (section, name) in [("Sleep", "74-following-sleep"), ("Activity", "75-following-activity"),
+                                ("Weight", "76-following-weight")] {
+            let button = app.buttons[section].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            sleep(2)
+            snap(name)
+        }
+    }
+
     private func snap(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)

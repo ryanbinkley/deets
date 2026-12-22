@@ -165,7 +165,7 @@ final class OuraLink: ObservableObject {
             saveCache()
         } catch OuraError.signedOut {
             disconnect()
-            problem = "Oura signed Deets out. Connect again to bring back your sleep score."
+            problem = "Oura signed JoshDeets out. Connect again to bring back your sleep score."
         } catch {
             problem = "Oura didn’t answer. Your sleep from Apple Health is still here."
         }

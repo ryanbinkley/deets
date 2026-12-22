@@ -29,7 +29,19 @@ final class MindfulHealth: ObservableObject {
     private let store = HKHealthStore()
     private let mindful = HKObjectType.categoryType(forIdentifier: .mindfulSession)!
 
+    /// True for a partner's copy (from a share): it holds their numbers and never touches Apple Health.
+    let isPartnerCopy: Bool
+
+    init(partner sessions: [MeditationSession]) {
+        isPartnerCopy = true
+        access = .asked
+        self.sessions = sessions
+        loaded = true
+        checked = true
+    }
+
     private init() {
+        isPartnerCopy = false
         if AppClock.isDemo {
             access = .asked
             sessions = DemoData.meditation(today: AppClock.today)
@@ -43,7 +55,7 @@ final class MindfulHealth: ObservableObject {
 
     /// Works out whether we've asked before, and loads the sessions if so.
     func refresh() async {
-        guard !AppClock.isDemo, access != .unavailable else { return }
+        guard !AppClock.isDemo, !isPartnerCopy, access != .unavailable else { return }
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: [mindful])
         access = status == .shouldRequest ? .notAsked : .asked
         checked = true

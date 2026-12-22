@@ -57,7 +57,7 @@ struct HeardScreen: View {
     private var readingNote: String {
         let who = Reader.usesAppleIntelligence ? "Apple Intelligence is reading your answers on your iPhone." : "Reading your answers on your iPhone."
         if Testing.shares {
-            return who + " While Deets is in testing, your answers and how Deets reads them are shared with its developer to improve the app."
+            return who + " While JoshDeets is in testing, your answers and how JoshDeets reads them are shared with its developer to improve the app."
         }
         return who + " They don’t leave it."
     }

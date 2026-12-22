@@ -34,6 +34,10 @@ struct SettingsView: View {
     @State private var nextCheckIn = ""
     var onMakePlan: () -> Void = {}
     var onAdjustPlan: () -> Void = {}
+    var onOpenShared: (FollowedShare) -> Void = { (_: FollowedShare) in }
+    @ObservedObject private var sharing = Sharing.shared
+    @ObservedObject private var following = Following.shared
+    @State private var showSharing = false
 
     private var year: Int { AppClock.today.year }
     private var units: VolumeUnit { VolumeUnit(rawValue: unitsRaw) ?? .oz }
@@ -154,7 +158,7 @@ struct SettingsView: View {
 
                 if Testing.isTestingBuild {
                     group("Testing") {
-                        Text("While Deets is in testing, your answers to the first-launch questions, how Deets read them and the plan you chose are shared with its developer, not linked to your name. Nothing else is shared.")
+                        Text("While JoshDeets is in testing, your answers to the first-launch questions, how JoshDeets read them and the plan you chose are shared with its developer, not linked to your name. Nothing else is shared.")
                             .font(.system(size: 12, weight: .light))
                             .foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -176,7 +180,7 @@ struct SettingsView: View {
                         Toggle("Weight", isOn: $showWeight).labelsHidden().tint(Theme.ink)
                     }
                 }
-                Text("Meditation, Sleep, Activity and Weight read from Apple Health. What they read stays on your iPhone and isn’t copied to iCloud.")
+                Text("Meditation, Sleep, Activity and Weight read from Apple Health. What they read stays on your iPhone and isn’t copied to iCloud. If you share them with someone, their copy is sealed so only their iPhone can open it.")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -197,9 +201,41 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Text(oura.problem ?? "Adds sleep score, restfulness and HRV to Sleep. Signing in goes through Deets’ small helper; your sleep comes straight from Oura to this iPhone and isn’t kept anywhere else.")
+                    Text(oura.problem ?? "Adds sleep score, restfulness and HRV to Sleep. Signing in goes through JoshDeets’ small helper; your sleep comes straight from Oura to this iPhone and isn’t kept anywhere else.")
                         .font(.system(size: 12, weight: .light))
                         .foregroundStyle(oura.problem == nil ? Theme.muted : Theme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+
+                if sharing.isAvailable {
+                    group("Sharing") {
+                        Button { showSharing = true } label: {
+                            row("Share your Deets") {
+                                HStack(spacing: 10) {
+                                    let count = sharing.partners.filter { (p: SharePartner) -> Bool in !p.ended }.count
+                                    if count > 0 { Text(count == 1 ? "1 person" : "\(count) people").foregroundStyle(Theme.muted) }
+                                    chevron
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("ShareYourDeets")
+                        ForEach(following.shares) { (f: FollowedShare) in
+                            Button { onOpenShared(f) } label: {
+                                row(f.name) {
+                                    HStack(spacing: 10) {
+                                        Text(f.ended ? "Stopped sharing" : "Shared with you").foregroundStyle(Theme.muted)
+                                        chevron
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Text("Let someone you trust see your stats, read-only, to keep you on track.")
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
@@ -215,7 +251,16 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("1 standard drink = 10 g of pure alcohol (WHO). Days with nothing logged count as dry. \(entries.count) entries.")
+                // The policy, terms and help pages live on JoshDeets' server (the sharing host).
+                if let host = ShareAPI.host {
+                    group("About") {
+                        webRow("Privacy policy", "https://\(host)/privacy")
+                        webRow("Terms of use", "https://\(host)/terms")
+                        webRow("Support", "https://\(host)/support")
+                    }
+                }
+
+                Text("1 standard drink = 10 g of pure alcohol (WHO). Days with nothing logged count as dry. \(entries.count) entries. \(Self.version)")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 18)
@@ -235,6 +280,7 @@ struct SettingsView: View {
                       contentType: .commaSeparatedText, defaultFilename: "deets-export") { _ in }
         .sheet(item: $editingUsual) { edit in DrinkEditor(mode: .usual(edit.recipe)) }
         .sheet(isPresented: $showTesterAnswers) { TesterAnswersView() }
+        .sheet(isPresented: $showSharing) { SharingView() }
         .task { await loadNextCheckIn() }
         .onChange(of: frequencyRaw) { _, _ in Task { await loadNextCheckIn() } }
         .confirmationDialog("Stop following this plan?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -247,6 +293,27 @@ struct SettingsView: View {
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
+        }
+    }
+
+    /// "JoshDeets 1.0 (275)".
+    private static var version: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let short = info["CFBundleShortVersionString"] as? String ?? ""
+        let build = info["CFBundleVersion"] as? String ?? ""
+        return "JoshDeets \(short) (\(build))."
+    }
+
+    /// A row that opens a page in Safari.
+    @ViewBuilder
+    private func webRow(_ label: String, _ address: String) -> some View {
+        if let url = URL(string: address) {
+            Link(destination: url) {
+                row(label) {
+                    Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -292,7 +359,7 @@ struct SettingsView: View {
                 reschedule()
             } else {
                 frequencyRaw = CheckInFrequency.none.rawValue
-                message = "To get check-ins, allow notifications for Deets in the Settings app."
+                message = "To get check-ins, allow notifications for JoshDeets in the Settings app."
             }
         }
     }
@@ -309,11 +376,11 @@ struct SettingsView: View {
     private func loadNextCheckIn() async {
         guard frequency != .none else { nextCheckIn = ""; return }
         guard await CheckIns.allowed() else {
-            nextCheckIn = "Notifications are off for Deets. Turn them on in the Settings app → Notifications → Deets."
+            nextCheckIn = "Notifications are off for JoshDeets. Turn them on in the Settings app → Notifications → JoshDeets."
             return
         }
         guard let next = await CheckIns.next() else {
-            nextCheckIn = "No check-in is scheduled yet. It will be set up the next time you open Deets."
+            nextCheckIn = "No check-in is scheduled yet. It will be set up the next time you open JoshDeets."
             return
         }
         let time = next.formatted(date: .omitted, time: .shortened)
@@ -335,7 +402,7 @@ struct SettingsView: View {
             if outcome.added == outcome.found {
                 message = "Imported \(outcome.added) entries (\(Format.amount(outcome.standardDrinks)) standard drinks)."
             } else {
-                message = "Imported \(outcome.added) new entries. \(outcome.found - outcome.added) were already in Deets."
+                message = "Imported \(outcome.added) new entries. \(outcome.found - outcome.added) were already in JoshDeets."
             }
         } catch {
             message = error.localizedDescription
