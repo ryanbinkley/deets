@@ -139,4 +139,16 @@ Why:
 
 ## Screenshots
 
-6.9-inch iPhone, 1320 × 2868, from the App Store build's UI test (ci-screenshots branch, app-store/).
+6.9-inch iPhone, 1320 × 2868, from the App Store build's UI test (ci-screenshots branch, app-store/), in this order:
+
+1. Drinks: the year in dots (00-opens-on-history)
+2. Drinks: Today (01-today)
+3. Drinks: Trends (07-trends)
+4. The plan maker (20-plan-adjust)
+5. Sleep (50-sleep-nights)
+6. Activity (56-activity-days)
+7. Weight (62-weight-weigh-ins)
+8. Meditate (40-meditation)
+9. Sharing: what a partner sees (73-following-drinks)
+
+App Store Connect scales these down for smaller iPhones, so no other sizes are needed.
