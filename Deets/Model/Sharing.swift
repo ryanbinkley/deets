@@ -151,7 +151,7 @@ final class Sharing: ObservableObject {
         }
     }
 
-    /// The name partners see ("Ryan"), as typed on the invite screen.
+    /// The name partners see ("Alex"), as typed on the invite screen.
     var myName: String {
         get { UserDefaults.standard.string(forKey: "shareName") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "shareName"); objectWillChange.send() }

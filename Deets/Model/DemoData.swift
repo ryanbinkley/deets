@@ -257,7 +257,7 @@ extension DemoData {
             return n
         }
         return ShareSnapshot(
-            name: "Ryan", sentAt: Date().addingTimeInterval(-2 * 3600),
+            name: "Alex", sentAt: Date().addingTimeInterval(-2 * 3600),
             drinks: drinks,
             meditation: .init(sessions: meditation(today: today), plan: ""),
             sleep: .init(nights: nights, plans: "", oura: true),

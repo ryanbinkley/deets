@@ -1,12 +1,13 @@
 name: Sharing server
 
-# Puts server/share (a Cloudflare Worker that holds partners' sealed copies) online. Uses the same
-# Cloudflare secrets as the Oura sign-in helper. Runs when the server changes on main, or by hand
-# (Actions > Sharing server > Run workflow). See docs/SHARING.md.
+# Puts server/share (a Cloudflare Worker that holds partners' sealed copies, and serves JoshDeets'
+# privacy, terms and support pages) online. Uses the same Cloudflare secrets as the Oura sign-in
+# helper. Runs when the server or those pages' docs change on main, or by hand (Actions > Sharing
+# server > Run workflow). See docs/SHARING.md.
 on:
   push:
     branches: [main]
-    paths: [server/share/**, .github/workflows/share-server.yml]
+    paths: [server/share/**, docs/PRIVACY.md, docs/TERMS.md, docs/SUPPORT.md, .github/workflows/share-server.yml]
   workflow_dispatch:
 
 concurrency:
@@ -46,6 +47,7 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         working-directory: server/share
         run: |
+          node scripts/build-pages.mjs
           npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           [ -n "$url" ] && echo "::notice::The sharing server is at $url"
@@ -65,3 +67,7 @@ jobs:
           [ "$(curl -fsS -H "Authorization: Bearer $RT" "$B/v1/shares/$ID")" = hello ]
           curl -fsS -X DELETE -H "Authorization: Bearer $OT" "$B/v1/shares/$ID" >/dev/null
           echo "Create, send, join, read and stop sharing all work."
+          for page in privacy terms support; do
+            curl -fsS "$B/$page" | grep -q "<h1>" || { echo "::error::/$page didn't load"; exit 1; }
+          done
+          echo "The privacy, terms and support pages are up."

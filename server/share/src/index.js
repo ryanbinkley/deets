@@ -6,7 +6,8 @@
 // It logs nothing.
 //
 // Routes
-//   GET    /                      a plain "it's running" page
+//   GET    /                      JoshDeets' home page, with links to the three below
+//   GET    /privacy, /terms, /support   pages made from docs/*.md (scripts/build-pages.mjs)
 //   GET    /j/:id                 the invite page: opens Deets with the link (key included, from the "#")
 //   POST   /v1/shares             → { id, ownerToken }           a new, empty share
 //   PUT    /v1/shares/:id         owner: the sealed copy (raw bytes) → { joined, joinedAt, readAt }
@@ -19,6 +20,7 @@
 // A share nobody has touched for a year is wiped by itself.
 
 import { DurableObject } from 'cloudflare:workers';
+import { PAGES } from './pages.js';
 
 const MAX_BYTES = 8 * 1024 * 1024;   // a sealed copy; years of every section are well under 1 MB
 const CHUNK = 1024 * 1024;           // Durable Object values stay under their 2 MB limit
@@ -31,9 +33,8 @@ export default {
     const path = url.pathname.split('/').filter(Boolean);
     const method = request.method;
 
-    if (method === 'GET' && path.length === 0) {
-      return text(200, 'JoshDeets sharing. Nothing to see here.');
-    }
+    if (method === 'GET' && path.length === 0) return sitePage(env, null);
+    if (method === 'GET' && path.length === 1 && Object.hasOwn(PAGES, path[0])) return sitePage(env, path[0]);
 
     if (method === 'GET' && path.length === 2 && path[0] === 'j' && validId(path[1])) {
       return invitePage(path[1]);
@@ -254,6 +255,74 @@ ${store}
   return new Response(html, {
     status: 200,
     headers: { ...noStore(), 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' },
+  });
+}
+
+// The app icon, drawn small: the year view in dots (scripts/app_icon.py draws the real one).
+const ICON = (() => {
+  const rows = [[42, 60, 0, 60, 27], [60, 0, 42, 27, 60], [27, 42, 60, 0, 42], [0, 60, 27, 42, 60], [60, 27, 0, 60, 42]];
+  const colors = ['#FF4D1A', '#F0A000', '#0FA855', '#2F6BFF', '#8A4DFF'];
+  const dots = rows.flatMap((row, i) => row.map((r, j) =>
+    `<circle cx="${232 + 140 * j}" cy="${232 + 140 * i}" r="${r || 13}" fill="${r ? colors[i] : '#D4D4D4'}"/>`)).join('');
+  return `<svg class="icon" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#fff"/>${dots}</svg>`;
+})();
+
+// How to reach the developer, from SUPPORT_CONTACT (wrangler.toml): an email address or a web address.
+function contact(env) {
+  const c = String(env.SUPPORT_CONTACT ?? '').trim();
+  const safe = c.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)) return `Email <a href="mailto:${safe}">${safe}</a>.`;
+  if (/^https:\/\/\S+$/.test(c)) return `<a href="${safe}">${safe}</a>`;
+  return c ? safe : 'Contact details are on their way.';
+}
+
+function sitePage(env, key) {
+  const page = key ? PAGES[key] : null;
+  const store = APP_STORE_URL ? `<p><a class="button" href="${APP_STORE_URL}">Get it on the App Store</a></p>` : '';
+  const body = page
+    ? page.body.replace('<p>{{contact}}</p>', `<p>${contact(env)}</p>`)
+    : `<div class="hero">${ICON}<h1>JoshDeets</h1></div>
+<p class="lede">Drinks, meditation, sleep, activity and weight, each against plans you set. Your year in dots, on your iPhone.</p>${store}`;
+  const nav = [['privacy', 'Privacy'], ['terms', 'Terms'], ['support', 'Support']]
+    .map(([k, label]) => `<a href="/${k}"${k === key ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${page ? page.title : 'JoshDeets'}</title>
+<style>
+  :root { color-scheme: light dark; --ink: #111; --muted: #6b6b6b; --line: #eaeaea; --bg: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f2f2f2; --muted: #9a9a9a; --line: #262626; --bg: #000; } }
+  body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0 auto; padding: 40px 24px 64px; max-width: 680px;
+         background: var(--bg); color: var(--ink); }
+  header a { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 600; }
+  header .icon { width: 32px; height: 32px; }
+  .icon { border-radius: 22%; box-shadow: 0 0 0 1px var(--line); }
+  h1 { font-weight: 300; font-size: 34px; line-height: 1.1; letter-spacing: -0.5px; margin: 36px 0 12px; }
+  h2 { font-size: 19px; font-weight: 600; margin: 32px 0 6px; }
+  p, li { color: var(--ink); }
+  em { color: var(--muted); font-style: normal; font-size: 15px; }
+  a { color: var(--ink); }
+  ul { padding-left: 20px; }
+  .hero { display: flex; flex-direction: column; align-items: flex-start; margin-top: 32px; }
+  .hero .icon { width: 96px; height: 96px; }
+  .hero h1 { margin-top: 20px; }
+  .lede { color: var(--muted); font-size: 19px; }
+  .button { display: inline-block; padding: 14px 22px; border-radius: 14px; background: var(--ink); color: var(--bg);
+            text-decoration: none; font-weight: 600; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; gap: 20px; font-size: 15px; }
+  footer a { color: var(--muted); text-decoration: none; }
+  footer a[aria-current] { color: var(--ink); }
+</style></head>
+<body>
+${page ? `<header><a href="/">${ICON}JoshDeets</a></header>` : ''}
+<main>
+${body}
+</main>
+<footer>${nav}</footer>
+</body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: { 'Cache-Control': 'public, max-age=300', 'Content-Type': 'text/html; charset=utf-8' },
   });
 }
 

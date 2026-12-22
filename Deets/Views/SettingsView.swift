@@ -251,7 +251,16 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("1 standard drink = 10 g of pure alcohol (WHO). Days with nothing logged count as dry. \(entries.count) entries.")
+                // The policy, terms and help pages live on JoshDeets' server (the sharing host).
+                if let host = ShareAPI.host {
+                    group("About") {
+                        webRow("Privacy policy", "https://\(host)/privacy")
+                        webRow("Terms of use", "https://\(host)/terms")
+                        webRow("Support", "https://\(host)/support")
+                    }
+                }
+
+                Text("1 standard drink = 10 g of pure alcohol (WHO). Days with nothing logged count as dry. \(entries.count) entries. \(Self.version)")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Theme.muted)
                     .padding(.top, 18)
@@ -284,6 +293,27 @@ struct SettingsView: View {
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
+        }
+    }
+
+    /// "JoshDeets 1.0 (275)".
+    private static var version: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let short = info["CFBundleShortVersionString"] as? String ?? ""
+        let build = info["CFBundleVersion"] as? String ?? ""
+        return "JoshDeets \(short) (\(build))."
+    }
+
+    /// A row that opens a page in Safari.
+    @ViewBuilder
+    private func webRow(_ label: String, _ address: String) -> some View {
+        if let url = URL(string: address) {
+            Link(destination: url) {
+                row(label) {
+                    Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 

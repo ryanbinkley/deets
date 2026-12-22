@@ -13,6 +13,10 @@ on:
         description: Upload to TestFlight
         type: boolean
         default: false
+      app_store:
+        description: App Store build (testing turned off, 6.9-inch screenshots; uploads to TestFlight to submit)
+        type: boolean
+        default: false
       runner:
         description: Mac to build on (when GitHub's Apple-silicon Macs are busy, try Intel)
         type: choice
@@ -44,7 +48,9 @@ jobs:
     permissions:
       contents: write   # to publish screenshots to the ci-screenshots branch
     env:
-      SHIP: ${{ github.ref == 'refs/heads/main' || inputs.testflight == true }}
+      SHIP: ${{ github.ref == 'refs/heads/main' || inputs.testflight == true || inputs.app_store == true }}
+      # An App Store build leaves out everything that's only for testers (DeetsTestingBuild = NO).
+      APP_STORE: ${{ inputs.app_store == true }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -69,11 +75,22 @@ jobs:
       - name: Pick an iPhone simulator
         id: sim
         run: |
-          UDID=$(xcrun simctl list devices available -j | jq -r '
+          # App Store screenshots must come from a 6.9-inch iPhone (a Pro Max); other runs use the plain one.
+          NAME='^iPhone [0-9]+$'
+          [ "$APP_STORE" = "true" ] && NAME='^iPhone [0-9]+ Pro Max$'
+          UDID=$(xcrun simctl list devices available -j | jq -r --arg name "$NAME" '
             [.devices | to_entries | sort_by(.key) | reverse[] | select(.key | test("iOS"))
-             | .value[] | select(.name | test("^iPhone [0-9]+$"))][0].udid')
-          echo "Using simulator $UDID"
+             | .value[] | select(.name | test($name))][0].udid')
+          echo "Using simulator $UDID ($(xcrun simctl list devices | grep "$UDID" | sed 's/ (.*//' | xargs))"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Tidy the status bar for App Store screenshots
+        if: env.APP_STORE == 'true'
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --operatorName "" --batteryState charged --batteryLevel 100
       - name: Build and run the UI test
         env:
           TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
@@ -118,6 +135,7 @@ jobs:
         run: |
           set -e
           SRC="${GITHUB_REF_NAME//\//-}"
+          [ "$APP_STORE" = "true" ] && SRC="app-store"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git ls-remote --exit-code origin ci-screenshots >/dev/null; then
@@ -266,7 +284,7 @@ jobs:
             DEVELOPMENT_TEAM="$CLEAN_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
             DEETS_PROFILE="$PROFILE_NAME" DEETS_APS_ENVIRONMENT=production \
-            DEETS_TESTING=YES \
+            DEETS_TESTING=$([ "$APP_STORE" = "true" ] && echo NO || echo YES) \
             OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN"
           echo "Signed entitlements:"
           codesign -d --entitlements - build/Deets.xcarchive/Products/Applications/Deets.app 2>/dev/null \
@@ -288,7 +306,11 @@ jobs:
           PLIST
           xcodebuild -exportArchive -archivePath build/Deets.xcarchive \
             -exportOptionsPlist build/ExportOptions.plist -exportPath build/export "${AUTH[@]}"
-          echo "::notice::Build $BUILD_NUMBER uploaded. It appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+          if [ "$APP_STORE" = "true" ]; then
+            echo "::notice::App Store build $BUILD_NUMBER uploaded, with testing turned off. Once Apple finishes processing it (usually 5–30 minutes), choose it for the App Store version."
+          else
+            echo "::notice::Build $BUILD_NUMBER uploaded. It appears in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+          fi
       - name: Remove the signing keychain
         if: always() && env.KEYCHAIN != ''
         run: security delete-keychain "$KEYCHAIN" || true
