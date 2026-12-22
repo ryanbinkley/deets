@@ -19,3 +19,6 @@ __pycache__/
 # Wrangler's local test state (wrangler dev)
 .wrangler/
 node_modules/
+
+# Scratch list written by the Codex audit workflow
+.codex-audit/
