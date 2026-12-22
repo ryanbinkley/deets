@@ -23,7 +23,7 @@ jobs:
       OURA_CLIENT_ID: ${{ secrets.OURA_CLIENT_ID }}
       OURA_CLIENT_SECRET: ${{ secrets.OURA_CLIENT_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the secrets are there
         id: check

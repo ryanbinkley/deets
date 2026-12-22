@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     # Swift comes installed on GitHub's Ubuntu machines, so there's no Docker Hub pull to be refused.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift --version
       - run: swift test --package-path DeetsCore
 
@@ -56,7 +56,7 @@ jobs:
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Decide whether to ship to TestFlight
         id: ship
         run: |
