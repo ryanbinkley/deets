@@ -15,3 +15,7 @@ private/
 # Python caches
 __pycache__/
 *.pyc
+
+# Wrangler's local test state (wrangler dev)
+.wrangler/
+node_modules/
