@@ -5,6 +5,10 @@ main = "src/index.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
+# Shown on the support page (/support): an email address or a web address.
+[vars]
+SUPPORT_CONTACT = "ryanbinkley@gmail.com"
+
 [observability]
 enabled = false
 

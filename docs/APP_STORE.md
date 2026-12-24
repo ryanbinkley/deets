@@ -152,3 +152,9 @@ Why:
 9. Sharing: what a partner sees (73-following-drinks)
 
 App Store Connect scales these down for smaller iPhones, so no other sizes are needed.
+
+## Sending it to App Store Connect
+
+Actions › App Store listing › Run workflow, with the build number of an App Store build. It fills in
+everything above that App Store Connect takes through its API, adds the screenshots and picks the build.
+It never submits, and leaves the age rating, content rights, App Privacy and review contact to you.

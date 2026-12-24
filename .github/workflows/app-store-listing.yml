@@ -1,0 +1,45 @@
+name: App Store listing
+
+# Fills in JoshDeets' App Store version (name, subtitle, description, keywords, links, category,
+# review notes, the 6.9-inch screenshots from the ci-screenshots branch, and the build to submit) so
+# it's ready to submit. The text comes from scripts/app_store_text.py. Never submits.
+# Start it by hand: Actions > App Store listing > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number to submit (an App Store build, from the CI run with "App Store build" ticked)
+        type: string
+        required: true
+      copyright:
+        description: Copyright line, shown on the App Store (e.g. "2026 Your Name"); leave empty to type it in App Store Connect
+        type: string
+        default: ""
+
+jobs:
+  listing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the App Store screenshots
+        run: |
+          git fetch --depth 1 origin ci-screenshots
+          git worktree add --detach "$RUNNER_TEMP/shots" FETCH_HEAD
+          ls "$RUNNER_TEMP/shots/app-store" | wc -l
+      - name: Set up
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          echo "BUNDLE_ID=$(sed -n 's/^DEETS_BUNDLE_ID *= *//p' Config/Deets.xcconfig)" >> "$GITHUB_ENV"
+      - name: Fill in the listing
+        env:
+          BUILD: ${{ inputs.build }}
+          COPYRIGHT: ${{ inputs.copyright }}
+        run: |
+          export SHOTS="$RUNNER_TEMP/shots/app-store"
+          "$RUNNER_TEMP/venv/bin/python" scripts/appstore_listing.py
