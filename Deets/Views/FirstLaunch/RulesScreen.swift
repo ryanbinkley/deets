@@ -7,6 +7,7 @@ struct RulesAdjustScreen: View {
     let model: FirstLaunchModel
     let onStart: () -> Void
     @State private var beforeWeekends: Set<Int>?
+    @State private var window: PlanWindow = .ahead
     @FocusState private var ruleFocused: Bool
 
     struct Suggestion {
@@ -25,7 +26,7 @@ struct RulesAdjustScreen: View {
     var body: some View {
         if let rules = model.rules {
             VStack(spacing: 0) {
-                RulesHeader(rules: rules)
+                RulesHeader(rules: rules, today: model.today, window: $window)
                     .padding(.horizontal, 24)
                     .padding(.top, 12)
                     .padding(.bottom, 10)
@@ -46,6 +47,7 @@ struct RulesAdjustScreen: View {
                 .padding(.bottom, 12)
             }
             .animation(.easeOut(duration: 0.2), value: rules)
+            .animation(.easeOut(duration: 0.25), value: window)
         }
     }
 
@@ -366,22 +368,27 @@ struct FlowLayout: Layout {
     }
 }
 
-/// "Your rules · Dec 2026 to Nov 2027", the year's totals, and the year as twelve small months.
+/// 12 months · Rest of 2026 · 2027, then "Your rules · Dec 2026 to Nov 2027" (or the rest of the
+/// year, or next year), the totals over that stretch, and its months as small calendars.
 struct RulesHeader: View {
     let rules: RulesPlan
+    let today: Day
+    @Binding var window: PlanWindow
 
     var body: some View {
-        let t = rules.yearTotals
-        let last = rules.start.adding(days: 364)
+        let range = window.range(start: rules.start, naturalDays: rules.naturalDays, today: today)
+        let t = rules.totals(in: range)
         VStack(alignment: .leading, spacing: 0) {
-            SectionLabel("Your rules · \(RulesHeader.monthYear(rules.start)) to \(RulesHeader.monthYear(last))")
+            PlanWindowChips(window: $window, ahead: "12 months", today: today)
+            SectionLabel("Your rules · \(span(range))")
+                .padding(.top, 4)
             HStack(alignment: .top, spacing: 24) {
-                total(Format.whole(t.plan), "a year on\nyour rules", Theme.ink)
+                total(Format.whole(t.plan), "\(during(range)) on\nyour rules", Theme.ink)
                 total(Format.whole(t.pace), "at today’s\npace", Theme.accent)
                 Spacer()
             }
             .padding(.top, 6)
-            YearCalendar(rules: rules)
+            YearCalendar(rules: rules, range: range, dryDays: t.dryDays)
                 .padding(.top, 8)
             HStack(spacing: 14) {
                 HStack(spacing: 5) {
@@ -399,6 +406,22 @@ struct RulesHeader: View {
         }
     }
 
+    private func span(_ r: PlanWindow.Range) -> String {
+        switch window {
+        case .ahead: return "\(RulesHeader.monthYear(r.start)) to \(RulesHeader.monthYear(r.last))"
+        case .restOfYear: return window.span(r)
+        case .nextYear: return "Jan to Dec \(String(r.start.year))"
+        }
+    }
+
+    private func during(_ r: PlanWindow.Range) -> String {
+        switch window {
+        case .ahead: return "a year"
+        case .restOfYear: return "by \(r.last.shortTitle)"
+        case .nextYear: return "in \(String(r.start.year))"
+        }
+    }
+
     static func monthYear(_ d: Day) -> String {
         "\(Day.monthNames[d.month - 1].prefix(3)) \(String(d.year))"
     }
@@ -413,9 +436,12 @@ struct RulesHeader: View {
     }
 }
 
-/// Twelve months, four across, Monday first. Each row of months is only as tall as its longest month.
+/// The range's months (twelve at most), four across, Monday first. Each row of months is only as
+/// tall as its longest month; days outside the range are left blank.
 struct YearCalendar: View {
     let rules: RulesPlan
+    let range: PlanWindow.Range
+    let dryDays: Int
 
     private struct Month {
         let year: Int, month: Int, offset: Int, length: Int
@@ -423,9 +449,11 @@ struct YearCalendar: View {
     }
 
     private var months: [Month] {
-        (0..<12).map { k in
-            let m0 = rules.start.month - 1 + k
-            let y = rules.start.year + m0 / 12, m = m0 % 12 + 1
+        let first = range.start, last = range.last
+        let count = min(12, (last.year - first.year) * 12 + last.month - first.month + 1)
+        return (0..<count).map { k in
+            let m0 = first.month - 1 + k
+            let y = first.year + m0 / 12, m = m0 % 12 + 1
             let first = Day(year: y, month: m, day: 1)
             let next = Day(year: m == 12 ? y + 1 : y, month: m % 12 + 1, day: 1)
             return Month(year: y, month: m, offset: first.mondayIndex, length: first.days(to: next))
@@ -435,7 +463,10 @@ struct YearCalendar: View {
     private let cell: CGFloat = 11, label: CGFloat = 13, gap: CGFloat = 5
 
     private var rowHeights: [CGFloat] {
-        (0..<3).map { r in label + CGFloat(months[(r * 4)..<(r * 4 + 4)].map(\.weeks).max() ?? 6) * cell + gap }
+        let ms = months
+        return (0..<((ms.count + 3) / 4)).map { r in
+            label + CGFloat(ms[(r * 4)..<min(ms.count, r * 4 + 4)].map(\.weeks).max() ?? 6) * cell + gap
+        }
     }
 
     var body: some View {
@@ -445,8 +476,8 @@ struct YearCalendar: View {
             let cw = size.width / 4
             let p = min(cell, (cw - 4) / 7)
             var top: CGFloat = 0
-            for r in 0..<3 {
-                for c in 0..<4 {
+            for r in 0..<heights.count {
+                for c in 0..<4 where r * 4 + c < ms.count {
                     let mo = ms[r * 4 + c]
                     let x0 = CGFloat(c) * cw + 2, y0 = top + label
                     let name = String(Day.monthNames[mo.month - 1].prefix(3)) + (mo.month == 1 && r + c > 0 ? " ’\(String(mo.year % 100))" : "")
@@ -454,7 +485,7 @@ struct YearCalendar: View {
                              at: CGPoint(x: x0 + 2, y: top - 1), anchor: .topLeading)
                     for dd in 1...mo.length {
                         let day = Day(year: mo.year, month: mo.month, day: dd)
-                        guard day >= rules.start else { continue }
+                        guard range.contains(day) else { continue }
                         let pos = mo.offset + dd - 1
                         let cx = x0 + CGFloat(pos % 7) * p + p / 2, cy = y0 + CGFloat(pos / 7) * p + p / 2
                         if rules.isPlannedDry(on: day) {
@@ -469,6 +500,6 @@ struct YearCalendar: View {
         }
         .frame(height: heights.reduce(0, +) - gap)
         .accessibilityElement()
-        .accessibilityLabel("A year of dry days on these rules: \(rules.yearTotals.dryDays) of 365.")
+        .accessibilityLabel("Dry days on these rules: \(dryDays) of \(range.days), from \(range.start.shortTitle) to \(range.last.shortTitle).")
     }
 }

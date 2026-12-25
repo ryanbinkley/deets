@@ -376,14 +376,8 @@ public struct StagedPlan: Codable, Equatable, Sendable {
 
     /// Plan and today's-pace totals from the start through the end date.
     public var totals: (plan: Double, pace: Double) {
-        var plan = 0.0, pace = 0.0
-        var d = start
-        while d < endDay {
-            plan += allowance(on: d) ?? 0
-            pace += usual(on: d)
-            d = d.adding(days: 1)
-        }
-        return (plan, pace)
+        let t = totals(in: PlanWindow.Range(start: start, days: totalWeeks * 7))
+        return (t.plan, t.pace)
     }
 
     public struct Step: Equatable, Sendable {
@@ -530,15 +524,8 @@ public struct RulesPlan: Codable, Equatable, Sendable {
 
     /// Totals for the year from the start: drinks on the rules, at today's pace, and dry days.
     public var yearTotals: (plan: Double, pace: Double, dryDays: Int, dryNow: Int) {
-        var plan = 0.0, pace = 0.0, dry = 0, dryNow = 0
-        for i in 0..<365 {
-            let d = start.adding(days: i)
-            plan += allowance(on: d) ?? 0
-            pace += usual(on: d)
-            if isPlannedDry(on: d) { dry += 1 }
-            if now.days[d.mondayIndex] == 0 { dryNow += 1 }
-        }
-        return (plan, pace, dry, dryNow)
+        let t = totals(in: PlanWindow.Range(start: start, days: naturalDays))
+        return (t.plan, t.pace, t.dryDays, t.dryNow)
     }
 }
 
@@ -583,11 +570,7 @@ public struct SteadyPlan: Codable, Equatable, Sendable {
 
     /// The running total over `days` days from the start, day by day.
     public func runningTotal(days: Int) -> [Double] {
-        var total = 0.0
-        return (0..<max(0, days)).map { (i: Int) -> Double in
-            total += allowance(on: start.adding(days: i)) ?? 0
-            return total
-        }
+        days > 0 ? runningTotal(in: PlanWindow.Range(start: start, days: days)) : []
     }
 }
 

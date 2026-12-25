@@ -489,3 +489,95 @@ final class TypicalWeekTests: XCTestCase {
         XCTAssertGreaterThan(w.biggest, 2)
     }
 }
+
+/// The plan screen's three ranges: the plan's own stretch, the rest of the year, and next year.
+final class PlanWindowTests: XCTestCase {
+    let W = Serving.wine.standardDrinks, B = Serving.beer.standardDrinks
+    var week: TypicalWeek { TypicalWeek([W, W, W, W, W + 2 * B, W + 1.86, 0]) }
+    var occasions: [Occasion] {
+        [Occasion(name: "Christmas week with family", from: Day(year: 2026, month: 12, day: 20), to: Day(year: 2027, month: 1, day: 1), multiplier: 1.7),
+         Occasion(name: "Two weeks at the lake in July", from: Day(year: 2027, month: 7, day: 10), to: Day(year: 2027, month: 7, day: 24), multiplier: 1.6)]
+    }
+    let start = Day(year: 2026, month: 12, day: 1)
+    let christmas = Day(year: 2026, month: 12, day: 25)
+    var staged: StagedPlan { StagedPlan(start: start, now: week, occasions: occasions, dryGoal: 2, biggestGoal: 3, weeklyGoal: 10) }
+    var rules: RulesPlan { RulesPlan(start: start, now: week, occasions: occasions, dryWeekdays: [2, 6], dryWeeksPerMonth: 1, dryMonths: [1]) }
+
+    func testRanges() {
+        let p = staged
+        let ahead = PlanWindow.ahead.range(start: p.start, naturalDays: p.naturalDays, today: christmas)
+        XCTAssertEqual(ahead.start, start)
+        XCTAssertEqual(ahead.end, p.endDay)
+
+        let rest = PlanWindow.restOfYear.range(start: p.start, naturalDays: p.naturalDays, today: christmas)
+        XCTAssertEqual(rest.start, christmas)
+        XCTAssertEqual(rest.days, 7)
+        XCTAssertEqual(rest.last, Day(year: 2026, month: 12, day: 31))
+
+        let next = PlanWindow.nextYear.range(start: p.start, naturalDays: p.naturalDays, today: christmas)
+        XCTAssertEqual(next.start, Day(year: 2027, month: 1, day: 1))
+        XCTAssertEqual(next.last, Day(year: 2027, month: 12, day: 31))
+        XCTAssertEqual(next.days, 365)
+
+        // A leap year next year, and New Year's Eve.
+        let leap = PlanWindow.nextYear.range(start: p.start, naturalDays: 84, today: Day(year: 2027, month: 6, day: 1))
+        XCTAssertEqual(leap.days, 366)
+        XCTAssertEqual(leap.last, Day(year: 2028, month: 12, day: 31))
+        let eve = PlanWindow.restOfYear.range(start: p.start, naturalDays: 84, today: Day(year: 2026, month: 12, day: 31))
+        XCTAssertEqual(eve.days, 1)
+
+        XCTAssertEqual(PlanWindow.restOfYear.title(ahead: "To Feb 23", today: christmas), "Rest of 2026")
+        XCTAssertEqual(PlanWindow.nextYear.title(ahead: "To Feb 23", today: christmas), "2027")
+        XCTAssertEqual(PlanWindow.ahead.title(ahead: "To Feb 23", today: christmas), "To Feb 23")
+    }
+
+    func testStepDownTotals() {
+        let p = staged
+        // The plan's own stretch adds up to what the plan screen always showed.
+        let own = p.totals(in: PlanWindow.ahead.range(start: p.start, naturalDays: p.naturalDays, today: christmas))
+        XCTAssertEqual(own.plan, p.totals.plan, accuracy: 0.001)
+        XCTAssertEqual(own.pace, p.totals.pace, accuracy: 0.001)
+
+        // Four plain weeks after the last step are four goal weeks.
+        let march = p.totals(in: PlanWindow.Range(start: Day(year: 2027, month: 3, day: 1), days: 28))
+        XCTAssertEqual(march.plan, 4 * p.goalTotal, accuracy: 0.01)
+        XCTAssertEqual(march.pace, 4 * week.total, accuracy: 0.01)
+        XCTAssertEqual(march.dryDays, 8)
+
+        // Next year: under today's pace, and more than a year of goal weeks (the steps and the lake).
+        let year = p.totals(in: PlanWindow.nextYear.range(start: p.start, naturalDays: p.naturalDays, today: christmas))
+        XCTAssertLessThan(year.plan, year.pace)
+        XCTAssertGreaterThan(year.plan, p.goalTotal * 52)
+        XCTAssertEqual(year.dryNow, 52)
+
+        // Changing a goal changes next year's total.
+        var fewer = p
+        fewer.stepWeekly(up: false)
+        XCTAssertLessThan(fewer.totals(in: PlanWindow.nextYear.range(start: p.start, naturalDays: p.naturalDays, today: christmas)).plan, year.plan)
+    }
+
+    func testRulesNextYear() {
+        let r = rules
+        XCTAssertEqual(r.yearTotals.dryDays, 175)
+        // Dry January, after Christmas week (which runs through New Year's Day and bends the rules).
+        let january = r.totals(in: PlanWindow.Range(start: Day(year: 2027, month: 1, day: 2), days: 30))
+        XCTAssertEqual(january.dryDays, 30)
+        XCTAssertEqual(january.plan, 0, accuracy: 0.0001)
+        let year = r.totals(in: PlanWindow.nextYear.range(start: r.start, naturalDays: r.naturalDays, today: christmas))
+        XCTAssertGreaterThan(year.dryDays, 31 + 52)
+        XCTAssertLessThan(year.plan, year.pace)
+    }
+
+    func testSteadyRanges() {
+        var s = SteadyPlan(start: start, guess: week, occasions: occasions)
+        s.stepWeekly(up: false)
+        let feb = s.totals(in: PlanWindow.Range(start: Day(year: 2027, month: 2, day: 1), days: 28))
+        XCTAssertEqual(feb.plan, 4 * s.weekly, accuracy: 0.01)
+        XCTAssertEqual(feb.plan, feb.pace, accuracy: 0.0001)
+        let running = s.runningTotal(in: PlanWindow.Range(start: Day(year: 2027, month: 2, day: 1), days: 28))
+        XCTAssertEqual(running.count, 28)
+        XCTAssertEqual(running.last ?? 0, feb.plan, accuracy: 0.0001)
+        XCTAssertEqual(s.runningTotal(days: SteadyPlan.naturalDays).count, 182)
+        XCTAssertEqual(s.runningTotal(days: 0), [])
+    }
+}

@@ -280,3 +280,26 @@ struct PeriodChips<Item: Hashable>: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
+
+/// The plan's own stretch · Rest of 2026 · 2027: above each plan's header while it's adjusted, so
+/// next year's plan can be seen from January 1 to December 31.
+struct PlanWindowChips: View {
+    @Binding var window: PlanWindow
+    /// The plan's own stretch, such as "To Feb 23".
+    let ahead: String
+    let today: Day
+
+    var body: some View {
+        PeriodChips(items: PlanWindow.allCases, selected: window,
+                    title: { (w: PlanWindow) -> String in w.title(ahead: ahead, today: today) },
+                    pick: { (w: PlanWindow) in window = w })
+    }
+}
+
+extension PlanWindow {
+    /// "Dec 25 to Dec 31", or "Jan 1 to Dec 31, 2027" for next year.
+    func span(_ r: Range) -> String {
+        let span = "\(r.start.shortTitle) to \(r.last.shortTitle)"
+        return self == .nextYear ? "\(span), \(r.last.year)" : span
+    }
+}

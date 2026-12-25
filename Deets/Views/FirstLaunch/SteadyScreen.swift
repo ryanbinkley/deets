@@ -7,11 +7,12 @@ import DeetsCore
 struct SteadyAdjustScreen: View {
     let model: FirstLaunchModel
     let onStart: () -> Void
+    @State private var window: PlanWindow = .ahead
 
     var body: some View {
         if let plan = model.steady {
             VStack(spacing: 0) {
-                SteadyHeader(plan: plan)
+                SteadyHeader(plan: plan, today: model.today, window: $window)
                     .padding(.horizontal, 24)
                     .padding(.top, 12)
                     .padding(.bottom, 10)
@@ -30,6 +31,7 @@ struct SteadyAdjustScreen: View {
                     .padding(.bottom, 12)
             }
             .animation(.easeOut(duration: 0.25), value: plan)
+            .animation(.easeOut(duration: 0.25), value: window)
         }
     }
 
@@ -92,17 +94,20 @@ struct SteadyAdjustScreen: View {
 /// "Your usual", the weekly number, six months of it as one running-total line, and a usual week.
 struct SteadyHeader: View {
     let plan: SteadyPlan
-    static let days = 26 * 7
+    let today: Day
+    @Binding var window: PlanWindow
 
     var body: some View {
-        let running = plan.runningTotal(days: SteadyHeader.days)
-        let end = plan.start.adding(days: SteadyHeader.days)
+        let range = window.range(start: plan.start, naturalDays: plan.naturalDays, today: today)
+        let running = plan.runningTotal(in: range)
         let last = running.last ?? 0
         // The y axis comes from our guess, with room above it, so adjusting moves the end dot.
-        let guessed = SteadyPlan(start: plan.start, guess: plan.guess, occasions: plan.occasions).runningTotal(days: SteadyHeader.days).last ?? 0
+        let guessed = SteadyPlan(start: plan.start, guess: plan.guess, occasions: plan.occasions).runningTotal(in: range).last ?? 0
         let top = max(guessed * 1.5, last * 1.06, 1)
         VStack(alignment: .leading, spacing: 0) {
-            SectionLabel("Your usual · from \(plan.start.shortTitle)")
+            PlanWindowChips(window: $window, ahead: "6 months", today: today)
+            SectionLabel("Your usual · \(window == .ahead ? "from \(plan.start.shortTitle)" : window.span(range))")
+                .padding(.top, 4)
             HStack(alignment: .top, spacing: 28) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(Format.amount(plan.weekly)).font(.system(size: 44, weight: .ultraLight)).tracking(-1.5)
@@ -113,13 +118,14 @@ struct SteadyHeader: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(Format.whole(running.last ?? 0)).font(.system(size: 44, weight: .ultraLight)).tracking(-1.5)
                         .contentTransition(.numericText())
-                    Text("by \(end.shortTitle)").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
+                    Text(window == .nextYear ? "in \(String(range.start.year))" : "by \((window == .ahead ? range.end : range.last).shortTitle)")
+                        .font(.system(size: 13, weight: .light)).foregroundStyle(Theme.muted)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer()
             }
             .padding(.top, 8)
-            OneLineChart(start: plan.start, shape: running.map { last > 0 ? $0 / last : 0 }, end: last, top: top)
+            OneLineChart(start: range.start, shape: running.map { last > 0 ? $0 / last : 0 }, end: last, top: top)
                 .frame(height: 130)
                 .padding(.top, 8)
             WeekRow(label: "A week", days: plan.week, scale: max(plan.week.max() ?? 0, 0.01))

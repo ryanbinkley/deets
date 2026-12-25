@@ -94,11 +94,12 @@ struct PlanSummaryScreen: View {
 struct PlanAdjustScreen: View {
     let model: FirstLaunchModel
     let onStart: () -> Void
+    @State private var window: PlanWindow = .ahead
 
     var body: some View {
         if let plan = model.staged {
             VStack(spacing: 0) {
-                PlanHeader(plan: plan)
+                PlanHeader(plan: plan, today: model.today, window: $window)
                     .padding(.horizontal, 24)
                     .padding(.top, 12)
                     .padding(.bottom, 10)
@@ -116,6 +117,7 @@ struct PlanAdjustScreen: View {
                     .padding(.bottom, 12)
             }
             .animation(.easeOut(duration: 0.25), value: plan)
+            .animation(.easeOut(duration: 0.25), value: window)
         }
     }
 
@@ -286,21 +288,29 @@ struct PlanAdjustScreen: View {
     }
 }
 
-/// "Your plan · Dec 2 to Mar 2", the two totals, the running-total chart and a week now and at the end.
+/// To Feb 23 · Rest of 2026 · 2027, then "Your plan · Dec 2 to Mar 2" (or the rest of the year, or
+/// all of next year), the two totals over that stretch, the running-total chart and a week now and
+/// at the end.
 struct PlanHeader: View {
     let plan: StagedPlan
+    let today: Day
+    @Binding var window: PlanWindow
 
     var body: some View {
-        let series = PlanSeries(plan)
+        let range = window.range(start: plan.start, naturalDays: plan.naturalDays, today: today)
+        let series = PlanSeries(plan, range: range, frameDays: window == .ahead ? max(26, plan.totalWeeks) * 7 : range.days)
+        let end = window == .ahead ? plan.endDay : range.last
         VStack(alignment: .leading, spacing: 0) {
-            SectionLabel("Your plan · \(plan.start.shortTitle) to \(plan.endDay.shortTitle)")
+            PlanWindowChips(window: $window, ahead: "To \(plan.endDay.shortTitle)", today: today)
+            SectionLabel("Your plan · \(window == .ahead ? "\(plan.start.shortTitle) to \(plan.endDay.shortTitle)" : window.span(range))")
+                .padding(.top, 4)
             HStack(alignment: .top, spacing: 28) {
                 total(Format.whole(series.planTotal), "on your plan", Theme.ink)
                 total(Format.whole(series.paceTotal), "at today’s pace", Theme.accent)
                 Spacer()
             }
             .padding(.top, 8)
-            RunningTotalChart(series: series, end: plan.endDay)
+            RunningTotalChart(series: series, end: end)
                 .frame(height: 150)
                 .padding(.top, 8)
             VStack(spacing: 2) {
@@ -334,21 +344,21 @@ struct PlanHeader: View {
     }
 }
 
-/// Cumulative drinks on the plan and at today's pace, day by day, over the plan's length.
+/// Cumulative drinks on the plan and at today's pace, day by day, over a stretch of the plan.
 struct PlanSeries {
     let start: Day
     let days: Int
-    /// The x axis: six months, or longer for longer plans.
+    /// The x axis: six months, or longer for longer plans, over the plan's own stretch; the range otherwise.
     let frameDays: Int
     let plan: [Double]
     let pace: [Double]
     /// Today's pace over the whole frame, so the y axis doesn't jump around as the plan's length changes.
     let paceFrame: Double
 
-    init(_ p: StagedPlan) {
-        start = p.start
-        days = max(7, p.totalWeeks * 7)
-        frameDays = max(26, p.totalWeeks) * 7
+    init(_ p: StagedPlan, range: PlanWindow.Range, frameDays frame: Int) {
+        start = range.start
+        days = range.days
+        frameDays = max(frame, range.days)
         var a = 0.0, b = 0.0, f = 0.0
         var planOut: [Double] = [], paceOut: [Double] = []
         for i in 0..<frameDays {
