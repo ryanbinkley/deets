@@ -83,9 +83,10 @@ final class ScreenshotTests: XCTestCase {
             sleep(1)
         }
 
-        // Add to the selected day opens Log a drink.
+        // History starts on today, so Add a drink adds to today; it opens Log a drink.
         let addToDay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add a drink to '")).firstMatch
         if addToDay.waitForExistence(timeout: 3) {
+            XCTAssertTrue(addToDay.label.contains("December 1"), "History should start on today, not \(addToDay.label)")
             addToDay.tap()
             XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
             app.buttons["Close"].tap()

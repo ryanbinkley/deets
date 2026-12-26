@@ -16,6 +16,8 @@ struct HistoryView: View {
     @Query private var checks: [RuleCheck]
     @Binding var year: Int
     let onLog: (Day) -> Void
+    @Environment(\.readOnly) private var readOnly
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selected: Day?
     @State private var editing: Entry?
@@ -72,6 +74,10 @@ struct HistoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(item: $editing) { entry in DrinkEditor(mode: .entry(entry)) }
         .onChange(of: year) { _, _ in selected = nil }
+        // A day picked earlier doesn't linger: back from the background, it's today again.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { selected = nil }
+        }
     }
 
     /// The day under a finger on the year grid; future days aren't picked.
@@ -86,8 +92,10 @@ struct HistoryView: View {
         selected = day
     }
 
-    /// The most recent drinking day in the year (today if none).
+    /// Today in this year, so Add a drink adds to today. Another year, or someone else's Deets
+    /// (where nothing is added), opens on the most recent drinking day instead.
     private func defaultDay(totals: DayTotals, today: Day) -> Day {
+        if year == today.year && !readOnly { return today }
         let days = totals.byDay.keys.filter { $0.year == year && $0 <= today }
         if let latest = days.max() { return latest }
         return year == today.year ? today : Day(year: year, month: 12, day: 31)
